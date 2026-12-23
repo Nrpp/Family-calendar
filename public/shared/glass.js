@@ -20,8 +20,12 @@
     bosque:    { base: ['#0a1f15', '#123d2a'], blobs: ['#3ddc84', '#c3f584', '#00b894', '#7bd389', '#f6d365', '#1fab89'] },
     noche:     { base: ['#04050b', '#0e1126'], blobs: ['#3a3f9e', '#6b2fb3', '#1d6fa3', '#252a6b', '#8e44ad', '#16407a'] },
     navidad:   { base: ['#0b1d14', '#3a0c12'], blobs: ['#e63946', '#2a9d8f', '#f4d35e', '#c1121f', '#1b998b', '#ffb703'] },
-    caramelo:  { base: ['#3b1d4a', '#7a3b69'], blobs: ['#ffafcc', '#bde0fe', '#cdb4db', '#ffc8dd', '#a2d2ff', '#fde2e4'] }
+    caramelo:  { base: ['#3b1d4a', '#7a3b69'], blobs: ['#ffafcc', '#bde0fe', '#cdb4db', '#ffc8dd', '#a2d2ff', '#fde2e4'] },
+    // Temas claros: fondo casi blanco, vidrio blanco esmerilado y texto oscuro
+    blanco:    { light: true, base: ['#f7f8fc', '#eef1f8'], blobs: ['#a9cdff', '#ffc9e0', '#bff0d8', '#ffe8a8', '#d6ccff', '#b3ecff'] },
+    nube:      { light: true, base: ['#fbfbfd', '#f1f3f7'], blobs: ['#dfe6f2', '#e9e4f5', '#e2eef0', '#f3ece3', '#e4e9f6', '#eef0f4'] }
   };
+  const isLight = theme => !!(THEMES[theme] && THEMES[theme].light);
 
   function rng(seed) { // mulberry32: el fondo es igual en cada arranque
     return function () {
@@ -53,6 +57,7 @@
     const H = Math.min(1920, Math.round(window.innerHeight * Math.min(window.devicePixelRatio || 1, 1.5))) || 720;
     const c = document.createElement('canvas'); c.width = W; c.height = H;
     const ctx = c.getContext('2d');
+    root.classList.toggle('light', !photoUrl && isLight(theme));
     let ok = false;
     if (photoUrl) {
       try {
@@ -77,19 +82,22 @@
       });
       // Capa de oscurecido: garantiza contraste del texto blanco sobre el vidrio
       const v = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.2, W / 2, H / 2, Math.max(W, H) * 0.75);
-      v.addColorStop(0, 'rgba(6,8,28,.22)'); v.addColorStop(1, 'rgba(4,5,20,.5)');
+      if (t.light) { v.addColorStop(0, 'rgba(255,255,255,.35)'); v.addColorStop(1, 'rgba(255,255,255,.05)'); }
+      else { v.addColorStop(0, 'rgba(6,8,28,.22)'); v.addColorStop(1, 'rgba(4,5,20,.5)'); }
       ctx.fillStyle = v; ctx.fillRect(0, 0, W, H);
+      const light = !!t.light;
+      const ink = a => light ? `rgba(90,110,170,${a * 0.9})` : `rgba(255,255,255,${a})`;
       // "Bokeh" y anillos: dan detalle para que se note la refracción del vidrio.
       for (let i = 0; i < 46; i++) {
         const x = r() * W, y = r() * H, rad = 6 + r() * r() * 110;
         ctx.beginPath(); ctx.arc(x, y, rad, 0, Math.PI * 2);
-        if (r() < 0.55) { ctx.fillStyle = `rgba(255,255,255,${0.03 + r() * 0.09})`; ctx.fill(); }
-        else { ctx.strokeStyle = `rgba(255,255,255,${0.06 + r() * 0.12})`; ctx.lineWidth = 1 + r() * 2.5; ctx.stroke(); }
+        if (r() < 0.55) { ctx.fillStyle = light ? `rgba(255,255,255,${0.35 + r() * 0.4})` : ink(0.03 + r() * 0.09); ctx.fill(); }
+        else { ctx.strokeStyle = ink(0.06 + r() * 0.12); ctx.lineWidth = 1 + r() * 2.5; ctx.stroke(); }
       }
       // Curvas suaves tipo "seda"
       ctx.lineWidth = 1.2;
       for (let k = 0; k < 7; k++) {
-        ctx.strokeStyle = `rgba(255,255,255,${0.035 + r() * 0.05})`;
+        ctx.strokeStyle = ink(0.035 + r() * 0.05);
         ctx.beginPath();
         const y0 = r() * H;
         ctx.moveTo(-20, y0);
@@ -262,6 +270,7 @@
       return real;
     },
     setWallpaper: paintWallpaper,
+    isLight,
     refresh() { if (this.quality === 'ultra') scan(document.body); }
   };
 

@@ -26,7 +26,7 @@ Sin build, sin bases de datos nativas, solo 2 dependencias (`ws` y `qrcode-svg`)
 
 ![Mando, agenda, pizarra y lista de la compra en el móvil](docs/img/movil.jpg)
 
-<sub>Capturas con datos de ejemplo. Salvo la de la Pi, están en calidad «ultra» (refracción líquida).</sub>
+<sub>Capturas con datos de ejemplo y el fondo «Blanco». Salvo la de la Pi, están en calidad «ultra» (refracción líquida).</sub>
 
 ---
 
@@ -42,8 +42,10 @@ Por eso el proyecto trae su propio motor (`public/shared/glass.js`) inspirado en
 | **Equilibrada** | `backdrop-filter` real (desenfoque + saturación) | Móviles y tablets |
 | **Ultra** | **Refracción real**: filtro SVG con un mapa de desplazamiento generado para cada tamaño de panel (bisel tipo *squircle*), **aberración cromática** por canal y brillo especular que sigue al dedo | Ordenadores con Chromium |
 
-Además: borde especular, respuesta "gel" al pulsar, fondos generativos (Aurora, Atardecer, Océano, Bosque, Noche,
-Navidad, Caramelo, automático según la época/hora, o **una foto familiar**). La calidad se cambia en *Ajustes*
+Además: borde especular, respuesta "gel" al pulsar y fondos generativos. Por defecto es **Blanco** (tema claro:
+vidrio blanco y texto oscuro, como iOS en modo claro); también hay **Nube** (blanco casi puro) y temas oscuros
+(Aurora, Atardecer, Océano, Bosque, Noche, Navidad, Caramelo), uno automático según la época/hora, o **una foto familiar**.
+Se cambia en el móvil: *Más → Ajustes → Aspecto → Fondo*. La calidad se cambia en *Ajustes*
 (o con `?q=ultra` en la URL de la pantalla para probar).
 
 ## 📋 Funciones

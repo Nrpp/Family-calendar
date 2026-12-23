@@ -105,3 +105,22 @@ html.q-lite .sheet { --tint: rgba(20, 26, 60, .82); }
 .meal-grid .d { font-weight: 700; font-size: .85rem; }
 .meal-grid .d.today { color: var(--accent); }
 .segs { display: flex; overflow-x: auto; }
+
+/* ------------------------------------------------ tema claro */
+html.light #tabs button.on { background: rgba(255,255,255,.88); color: var(--text); box-shadow: 0 4px 12px rgba(40,55,100,.15); }
+html.light .item, html.light .poll-bar, html.light .mchip span, html.light .emojis button { background: var(--fill); box-shadow: 0 0 0 .5px var(--fill-line); }
+html.light .ev-item { box-shadow: inset 3px 0 0 var(--c, var(--accent)), 0 0 0 .5px var(--fill-line); }
+html.light .item .acts button { background: rgba(22,32,58,.07); }
+html.light .mchip input:checked + span { background: color-mix(in srgb, var(--c, #0a84ff) 30%, white); box-shadow: inset 0 0 0 2px var(--c, #0a84ff); }
+html.light .emojis button.on { background: rgba(10,132,255,.18); box-shadow: 0 0 0 2px var(--accent); }
+html.light .poll-bar i { background: linear-gradient(90deg, rgba(10,132,255,.25), rgba(32,184,100,.2)); }
+html.light .poll-bar.mine { box-shadow: inset 0 0 0 2px var(--accent); }
+html.light .sheet { --tint: rgba(250,251,255,.78); }
+html.light.q-lite .sheet { --tint: rgba(250,251,255,.95); }
+html.light .sheet-scrim { background: rgba(30,40,75,.25); }
+html.light .sheet .grab { background: rgba(22,32,58,.25); }
+html.light .rboard-host canvas { background: rgba(255,255,255,.4); box-shadow: inset 0 0 0 1px rgba(22,32,58,.12); }
+html.light .sw.on { box-shadow: 0 0 0 3px var(--text); }
+html.light .pin-dots i { box-shadow: inset 0 0 0 2px rgba(22,32,58,.5); }
+html.light .pin-dots i.on { background: var(--text); }
+html.light .meal-grid .d.today { color: var(--accent); }

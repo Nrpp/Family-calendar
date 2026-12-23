@@ -218,3 +218,56 @@ label.field > * { color: var(--text); font-weight: 400; }
 @keyframes fall { to { transform: translate3d(var(--dx), 110vh, 0) rotate(var(--rot)); } }
 
 @media (prefers-reduced-motion: reduce) { * { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
+
+/* ====================================================================
+   Tema claro (fondos «Blanco» y «Nube»): vidrio blanco y texto oscuro
+   ==================================================================== */
+html.light {
+  --tint: rgba(255, 255, 255, .5);
+  --tint-strong: rgba(255, 255, 255, .72);
+  --text: #16203a;
+  --muted: rgba(22, 32, 58, .66);
+  --faint: rgba(22, 32, 58, .42);
+  --accent: #0a84ff;
+  --good: #20b864;
+  --warn: #e0a100;
+  --bad: #e5484d;
+  --fill: rgba(255, 255, 255, .58);
+  --fill-line: rgba(22, 32, 58, .08);
+  color-scheme: light;
+}
+html.light body { background-color: #f4f6fb; }
+html.light .glass {
+  text-shadow: none;
+  box-shadow:
+    0 14px 34px -14px rgba(40, 55, 100, .28),
+    0 2px 6px rgba(40, 55, 100, .06),
+    0 0 0 .5px rgba(22, 32, 58, .08),
+    inset 0 1px 0.5px rgba(255, 255, 255, .95),
+    inset 0 -1px 1px rgba(255, 255, 255, .5),
+    inset 0 0 24px rgba(255, 255, 255, .35);
+}
+html.light.q-ultra .glass { background: rgba(255, 255, 255, .32); }
+html.light.q-ultra .glass.no-refract, html.light .glass.strong { --tint: rgba(255, 255, 255, .72); }
+html.light .glass.dark { --tint: rgba(255, 255, 255, .62); }
+html.light .glass.clear { --tint: rgba(255, 255, 255, .3); }
+html.light .btn.primary { --tint: rgba(10, 132, 255, .16); color: #0a5cc2; }
+html.light .btn.danger { --tint: rgba(229, 72, 77, .14); color: #b3262b; }
+html.light .btn.good { --tint: rgba(32, 184, 100, .16); color: #137a42; }
+@media (hover: hover) { html.light .press:hover { --tint: rgba(255, 255, 255, .7); } }
+html.light .chip { background: rgba(255, 255, 255, .7); box-shadow: 0 0 0 .5px var(--fill-line); }
+html.light input[type=text], html.light input[type=number], html.light input[type=date], html.light input[type=time],
+html.light input[type=datetime-local], html.light input[type=password], html.light input[type=url], html.light input[type=search],
+html.light select, html.light textarea { background: rgba(255, 255, 255, .72); box-shadow: inset 0 1px 2px rgba(22, 32, 58, .06), inset 0 0 0 1px rgba(22, 32, 58, .12); }
+html.light input:focus, html.light select:focus, html.light textarea:focus { background: #fff; box-shadow: inset 0 0 0 2px rgba(10, 132, 255, .55); }
+html.light .switch span { background: rgba(22, 32, 58, .16); }
+html.light .seg { background: rgba(22, 32, 58, .07); }
+html.light .seg button.on { background: #fff; color: var(--text); box-shadow: 0 2px 8px rgba(22, 32, 58, .14); }
+html.light .check { box-shadow: inset 0 0 0 2px rgba(22, 32, 58, .32); }
+html.light .check.on { box-shadow: inset 0 0 0 2px var(--good), 0 0 10px rgba(32, 184, 100, .35); }
+html.light .check.on::after { color: #fff; }
+html.light .progress { background: rgba(22, 32, 58, .1); }
+html.light .dot { box-shadow: none; }
+html.light .scrim { background: rgba(30, 40, 75, .22); }
+html.light ::-webkit-scrollbar-thumb { background: rgba(22, 32, 58, .2); }
+html.light .sw[data-bcolor="#ffffff"] { background: #1e2440 !important; }

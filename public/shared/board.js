@@ -47,6 +47,8 @@
       c.globalAlpha = s.tool === 'marker' ? 0.45 : 1;
       c.lineWidth = Math.max(1, (s.size || 4) * k * (s.tool === 'marker' ? 2.6 : s.tool === 'eraser' ? 4 : 1));
       let col = s.color || '#fff';
+      // Tinta adaptable: el blanco se dibuja oscuro en los temas claros (si no, no se vería)
+      if ((col === '#ffffff' || col === '#fff') && document.documentElement.classList.contains('light')) col = '#1e2440';
       if (col === 'rainbow') col = `hsl(${(i * 6) % 360} 95% 65%)`;
       c.strokeStyle = col; c.fillStyle = col;
       c.shadowBlur = s.tool === 'neon' && !this.opts.lite ? 14 * k : 0;

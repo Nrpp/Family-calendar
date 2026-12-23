@@ -36,7 +36,7 @@ function seed() {
       requirePin: true,
       location: { name: 'Madrid', lat: 40.4168, lon: -3.7038 },
       quality: 'auto',          // auto | lite | balanced | ultra
-      theme: 'aurora',          // aurora | atardecer | oceano | bosque | noche | photo
+      theme: 'blanco',          // blanco | nube | aurora | atardecer | oceano | bosque | noche | navidad | caramelo | auto | photo
       nightStart: '23:00',
       nightEnd: '07:00',
       nightMode: true,

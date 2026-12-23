@@ -75,7 +75,7 @@
     gate.classList.add('hidden');
     $('#app').classList.remove('hidden');
     Glass.setQuality('auto');
-    Glass.setWallpaper('aurora');
+    Glass.setWallpaper('blanco');
     FC.connect('remote');
   }
 
@@ -306,7 +306,7 @@
     },
     ajustes() {
       const st = S(), s = st.settings;
-      const themes = [['auto', '🪄 Automático'], ['aurora', '🌌 Aurora'], ['atardecer', '🌅 Atardecer'], ['oceano', '🌊 Océano'], ['bosque', '🌲 Bosque'], ['noche', '🌙 Noche'], ['navidad', '🎄 Navidad'], ['caramelo', '🍬 Caramelo'], ['photo', '🖼️ Foto familiar']];
+      const themes = [['auto', '🪄 Automático'], ['aurora', '🌌 Aurora'], ['atardecer', '🌅 Atardecer'], ['oceano', '🌊 Océano'], ['bosque', '🌲 Bosque'], ['noche', '🌙 Noche'], ['navidad', '🎄 Navidad'], ['caramelo', '🍬 Caramelo'], ['blanco', '🤍 Blanco'], ['nube', '☁️ Nube (blanco puro)'], ['photo', '🖼️ Foto familiar']];
       return html`<section class="sec glass"><header><h2>🏡 Familia</h2></header>
           <label class="field">Nombre de la familia<input type="text" value="${s.familyName}" data-set="familyName"></label>
           ${(st.members || []).map(m => html`<div class="item">${avatar(m)}<span class="grow"><span class="t">${m.name}</span><br><small>${m.birthday ? '🎂 ' + fmt(parseLocal(m.birthday), { day: 'numeric', month: 'long' }) : 'Sin cumpleaños'}</small></span><div class="acts"><button data-editmember="${m.id}">✎</button></div></div>`)}
@@ -753,7 +753,7 @@
     const st = S();
     if (col === '*' || col === 'settings') {
       const theme = st.settings.theme === 'auto' || st.settings.theme === 'photo' ? 'aurora' : st.settings.theme;
-      if (theme !== Glass._theme) Glass.setWallpaper(theme);
+      if (theme !== Glass._theme) { Glass.setWallpaper(theme); thumbCache.clear(); if (board) board.redraw(); }
       Glass.setQuality(localStorage.getItem('fc_q') || 'auto');
     }
     if (tab === 'pizarra' && board && (col === 'board' || col === '*')) {

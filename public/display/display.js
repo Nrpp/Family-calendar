@@ -317,7 +317,7 @@
         <section class="card glass"><header><h2>📱 Conecta tu móvil</h2></header><div class="body row" style="align-items:center">
           <div class="qr"><img src="/api/pairqr" alt="QR"></div>
           <div class="col"><span class="muted">Escanea el código con la cámara del móvil para usarlo como mando.</span>
-            <span class="muted">PIN: <b style="font-size:1.4rem;color:#fff;letter-spacing:.2em">${st.settings.requirePin ? st.settings.pin : '—'}</b></span>
+            <span class="muted">PIN: <b style="font-size:1.4rem;color:var(--text);letter-spacing:.2em">${st.settings.requirePin ? st.settings.pin : '—'}</b></span>
             <small class="faint" id="remote-url"></small></div></div></section>
         <section class="card glass"><header><h2>📶 WiFi para invitados</h2></header><div class="body row" style="align-items:center">
           ${w.ssid ? html`<div class="qr"><img src="/api/wifiqr?v=${encodeURIComponent(w.ssid + w.pass)}" alt="WiFi"></div><div class="col"><b style="font-size:1.3rem">${w.ssid}</b><span class="muted">Escanea para conectarte sin escribir la contraseña.</span></div>`
@@ -767,7 +767,7 @@
     let photo = '';
     if (theme === 'photo') { const p = (st.photos || []).find(x => x.id === st.settings.wallpaperPhoto) || (st.photos || []).slice(-1)[0]; if (p) photo = '/photos/' + p.file; }
     const key = theme + '|' + photo;
-    if (key !== appliedTheme) { appliedTheme = key; Glass.setWallpaper(theme === 'photo' ? 'aurora' : theme, photo); }
+    if (key !== appliedTheme) { appliedTheme = key; Glass.setWallpaper(theme === 'photo' ? 'aurora' : theme, photo); thumbs.clear(); if (board) { board.redraw(); renderBoardTools(); } }
   }
 
   // ------------------------------------------------------------------ arranque
@@ -799,7 +799,7 @@
   FC.on('newday', () => schedule());
 
   Glass.setQuality('auto');
-  Glass.setWallpaper('aurora');
+  Glass.setWallpaper('blanco');
   renderDock();
   FC.connect('display');
   setInterval(tick, 1000);

@@ -291,3 +291,26 @@ html.q-lite .announce .e { animation: none; }
   .board-tools { width: auto; flex-direction: row; flex-wrap: wrap; }
   #dock button { min-width: 0; padding: .45rem .7rem; }
 }
+
+/* ------------------------------------------------ tema claro */
+html.light #dock button.on { background: rgba(255,255,255,.85); color: var(--text); box-shadow: 0 6px 18px rgba(40,55,100,.16), inset 0 0 0 .5px var(--fill-line); }
+html.light .ev, html.light .tip-row, html.light .li, html.light .cell, html.light .poll-opt, html.light .cd,
+html.light .meals .m, html.light .week .daycol, html.light .step, html.light .wx-days div.today { background: var(--fill); box-shadow: 0 0 0 .5px var(--fill-line); }
+html.light .ev { box-shadow: inset 3px 0 0 var(--c, var(--accent)), 0 0 0 .5px var(--fill-line); }
+html.light .ev.now { background: rgba(10,132,255,.1); box-shadow: inset 4px 0 0 var(--c, var(--accent)), 0 0 0 1px rgba(10,132,255,.3); }
+html.light .cell.today { background: rgba(10,132,255,.12); box-shadow: inset 0 0 0 2px rgba(10,132,255,.5); }
+html.light .cell.sel { background: #fff; box-shadow: inset 0 0 0 2px rgba(22,32,58,.35); }
+html.light .meals .today, html.light .week .wh.today { background: rgba(10,132,255,.12); }
+html.light .week .hours .h, html.light .week .daycol .line { border-color: rgba(22,32,58,.08); }
+html.light .wx-days .rain { color: #1c74d9; }
+html.light .capsule { background: rgba(140,110,230,.12); }
+html.light .capsule.open { background: rgba(255,190,40,.18); }
+html.light .jar .g { background: rgba(255,190,40,.16); }
+html.light .step.on { background: rgba(32,184,100,.25); }
+html.light .poll-opt i { background: linear-gradient(90deg, rgba(10,132,255,.25), rgba(32,184,100,.22)); }
+html.light .fam .st { background: #fff; }
+html.light .board-host canvas { background: rgba(255,255,255,.35); box-shadow: inset 0 0 0 1px rgba(22,32,58,.1); }
+html.light .board-host.bg-grid canvas { background: rgba(255,255,255,.35) repeating-linear-gradient(0deg, rgba(22,32,58,.07) 0 1px, transparent 1px 40px), repeating-linear-gradient(90deg, rgba(22,32,58,.07) 0 1px, transparent 1px 40px); }
+html.light .sw.on { box-shadow: 0 0 0 3px var(--text), 0 3px 12px rgba(0,0,0,.2); }
+html.light .announce .ans { background: rgba(255,255,255,.8); }
+html.light #weather-now .wi { filter: drop-shadow(0 4px 8px rgba(40,55,100,.18)); }
