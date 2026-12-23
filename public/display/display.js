@@ -1,0 +1,809 @@
+/* Pantalla principal del calendario familiar (Raspberry Pi en modo kiosco). */
+(function () {
+  const { html, raw, $, $$, ymd, hm, parseLocal, addDays, startOfDay, sameDay, daysBetween, startOfWeek, fmt, cap,
+    DAYS_SHORT, relDay, inWords, ago, mmss, occurrences, allEvents, eventTitle, wIcon, wText } = FC;
+
+  const params = new URLSearchParams(location.search);
+  if (params.has('kiosk')) document.documentElement.classList.add('kiosk');
+
+  const VIEWS = [
+    { id: 'home', icon: '🏠', label: 'Inicio' },
+    { id: 'calendar', icon: '📅', label: 'Calendario' },
+    { id: 'board', icon: '🎨', label: 'Pizarra' },
+    { id: 'notes', icon: '📝', label: 'Notas' },
+    { id: 'house', icon: '🛒', label: 'Hogar' },
+    { id: 'family', icon: '💞', label: 'Familia' },
+    { id: 'photos', icon: '🖼️', label: 'Fotos' },
+    { id: 'extras', icon: '✨', label: 'Más' }
+  ];
+  let current = 'home';
+  const cal = { mode: 'month', anchor: new Date(), sel: startOfDay(new Date()) };
+  const S = () => FC.state;
+  const safeColor = c => /^#[0-9a-f]{3,8}$/i.test(c || '') ? c : '#7ee0ff';
+  const mem = id => FC.member(id);
+  const avatar = (m, cls = '') => m ? html`<span class="avatar ${cls}" style="--c:${safeColor(m.color)}" title="${m.name}">${m.emoji || m.name[0]}</span>` : '';
+  const evColor = ev => safeColor(ev.color || (mem((ev.memberIds || [])[0]) || {}).color || (ev.external ? '#c9a7ff' : '#7ee0ff'));
+  const occIndex = new Map();
+
+  // ------------------------------------------------------------------ dock
+  function renderDock() {
+    $('#dock').innerHTML = html`${VIEWS.map(v => html`<button class="${v.id === current ? 'on' : ''}" data-go="${v.id}"><i>${v.icon}</i>${v.label}</button>`)}`.s;
+  }
+  function go(id) {
+    if (!VIEWS.some(v => v.id === id) || id === current) { if (id === current) schedule(true); return; }
+    unmountBoard();
+    current = id;
+    renderDock();
+    schedule(true);
+  }
+
+  // ------------------------------------------------------------------ render
+  let raf = 0, fresh = false;
+  function schedule(isNew) {
+    if (isNew) fresh = true;
+    if (raf) return;
+    raf = requestAnimationFrame(() => { raf = 0; renderView(); });
+  }
+  function renderView() {
+    if (!S()) return;
+    const host = $('#view');
+    if (current === 'board') { mountBoard(host); fresh = false; return; }
+    const fn = RENDER[current] || RENDER.home;
+    const out = fn();
+    const cls = 'view v-' + current;
+    host.innerHTML = `<div class="${cls}">${out.s}</div>`;
+    if (!fresh) host.firstChild.style.animation = 'none';
+    fresh = false;
+    Glass.refresh();
+  }
+
+  function evRow(o, now) {
+    const ev = o.ev;
+    occIndex.set(o.key, o);
+    const isNow = !o.allDay && o.start <= now && o.end > now;
+    const past = o.end <= now;
+    const who = (ev.memberIds || []).map(mem).filter(Boolean);
+    return html`<div class="ev ${isNow ? 'now' : ''} ${past ? 'past' : ''}" style="--c:${evColor(ev)}" data-ev="${o.key}">
+      <div class="when">${o.allDay ? raw('Todo<small>el día</small>') : html`${hm(o.start)}<small>${isNow ? 'ahora' : hm(o.end)}</small>`}</div>
+      <div class="grow"><div class="what ellipsis">${ev.emoji ? ev.emoji + ' ' : ''}${eventTitle(o)}</div>
+      ${ev.location ? html`<div class="where ellipsis">📍 ${ev.location}</div>` : ''}</div>
+      <div class="who">${who.map(m => avatar(m, 'sm'))}</div></div>`;
+  }
+
+  const RENDER = {
+    home() {
+      const st = S(), now = new Date();
+      const from = startOfDay(now), to = addDays(from, 8);
+      const occ = occurrences(allEvents(st), from, to);
+      const groups = [];
+      for (let i = 0; i < 8; i++) {
+        const d = addDays(from, i);
+        const list = occ.filter(o => o.start < addDays(d, 1) && o.end > d && (i === 0 || sameDay(o.start, d) || o.allDay));
+        if (i < 2 || list.length) groups.push({ d, list });
+      }
+      let budget = 13;
+      const agenda = groups.map(g => {
+        if (budget <= 0) return '';
+        const items = g.list.slice(0, Math.max(1, budget));
+        budget -= items.length + 1;
+        return html`<div class="day-group"><div class="tag">${relDay(g.d, now)} · ${fmt(g.d, { day: 'numeric', month: 'long' })}</div>
+          ${items.length ? items.map(o => evRow(o, now)) : html`<div class="muted" style="padding:.2rem .4rem">Nada planeado ✨</div>`}
+          ${g.list.length > items.length ? html`<div class="more">+${g.list.length - items.length} más</div>` : ''}</div>`;
+      });
+
+      const notes = (st.notes || []).filter(n => !n.expires || n.expires >= ymd(now)).slice().sort((a, b) => (b.pinned - a.pinned) || (b.created - a.created)).slice(0, 4);
+      const today = ymd(now), tomorrow = ymd(addDays(now, 1));
+      const meal = (d, slot) => ((st.meals || []).find(m => m.date === d && m.slot === slot) || {}).text;
+      const tips = FC.smartTips(st, FC.weather).slice(0, 4);
+      const [quote, author] = FC.quoteOfDay();
+      const moods = (st.moods || {})[today] || {};
+      const pend = (st.shopping || []).filter(x => !x.done);
+
+      return html`<div class="home view-inner" style="height:100%">
+        <section class="card glass agenda"><header><h2>📅 Agenda</h2><span class="chip">${occ.filter(o => sameDay(o.start, now) && !o.allDay && o.end > now).length} hoy</span></header>
+          <div class="body">${agenda}</div></section>
+        <section class="card glass wx">${weatherCard()}</section>
+        <section class="card glass tips"><header><h2>🧠 Asistente</h2></header><div class="body">
+          ${tips.length ? tips.map(t => html`<div class="tip-row"><i>${t.icon}</i><span>${t.text}</span></div>`) : html`<div class="tip-row"><i>💬</i><span><b>«${quote}»</b> <span class="muted">— ${author}</span></span></div>`}
+        </div></section>
+        <section class="card glass menu"><header><h2>🍽️ Menú</h2><span class="chip">🛒 ${pend.length} en la lista</span></header><div class="body">
+          <div class="tip-row"><i>🥗</i><span><span class="tag">Hoy comida</span><br>${meal(today, 'comida') || '—'}</span></div>
+          <div class="tip-row"><i>🍲</i><span><span class="tag">Hoy cena</span><br>${meal(today, 'cena') || '—'}</span></div>
+          <div class="tip-row"><i>📆</i><span><span class="tag">Mañana</span><br>${[meal(tomorrow, 'comida'), meal(tomorrow, 'cena')].filter(Boolean).join(' · ') || '—'}</span></div>
+        </div></section>
+        <section class="card glass notes-mini"><header><h2>📝 Notas</h2><span class="chip">${(st.notes || []).length}</span></header><div class="body">
+          ${notes.length ? notes.map(miniNote) : html`<div class="empty">Escribe una nota desde el móvil ✍️</div>`}
+        </div></section>
+        <section class="card glass family-mini"><header><h2>💞 Familia</h2></header><div class="body">
+          ${(st.members || []).slice(0, 4).map(m => html`<div class="fam-row">${avatar(m)}<b>${m.name}</b><span class="mood">${moods[m.id] || ''}</span>
+            <span class="pts">⭐ ${FC.points(st, m.id)}</span></div>`)}
+          <div class="qod muted">💬 ${FC.questionOfDay()}</div>
+        </div></section>
+      </div>`;
+    },
+
+    calendar() {
+      const st = S(), now = new Date();
+      const ws = st.settings.weekStart ?? 1;
+      const evs = allEvents(st);
+      let main;
+      const title = cal.mode === 'month' ? cap(fmt(cal.anchor, { month: 'long', year: 'numeric' }))
+        : cal.mode === 'week' ? (() => { const s = startOfWeek(cal.anchor, ws); const e = addDays(s, 6); return `${s.getDate()} ${fmt(s, { month: 'short' })} – ${e.getDate()} ${fmt(e, { month: 'short', year: 'numeric' })}`; })()
+          : 'Próximos 30 días';
+
+      if (cal.mode === 'month') {
+        const first = new Date(cal.anchor.getFullYear(), cal.anchor.getMonth(), 1);
+        const start = startOfWeek(first, ws), end = addDays(start, 42);
+        const occ = occurrences(evs, start, end);
+        const buckets = {};
+        for (const o of occ) {
+          occIndex.set(o.key, o);
+          let d = startOfDay(o.start); let guard = 0;
+          do { (buckets[ymd(d)] = buckets[ymd(d)] || []).push(o); d = addDays(d, 1); } while (d < o.end && guard++ < 40);
+        }
+        const dows = []; for (let i = 0; i < 7; i++) dows.push(DAYS_SHORT[(ws + i) % 7]);
+        const cells = [];
+        for (let i = 0; i < 42; i++) {
+          const d = addDays(start, i), k = ymd(d), list = buckets[k] || [];
+          const cls = [d.getMonth() !== cal.anchor.getMonth() ? 'other' : '', sameDay(d, now) ? 'today' : '', sameDay(d, cal.sel) ? 'sel' : ''].join(' ');
+          cells.push(html`<div class="cell ${cls}" data-day="${k}"><div class="n"><span>${d.getDate()}</span></div>
+            ${list.slice(0, 3).map(o => html`<div class="pill" style="--c:${evColor(o.ev)}">${o.allDay ? '' : hm(o.start) + ' '}${o.ev.emoji || ''}${eventTitle(o)}</div>`)}
+            ${list.length > 3 ? html`<div class="more">+${list.length - 3}</div>` : ''}</div>`);
+        }
+        main = html`<div class="month">${dows.map(d => html`<div class="dow">${d}</div>`)}${cells}</div>`;
+      } else if (cal.mode === 'week') {
+        const start = startOfWeek(cal.anchor, ws);
+        const H0 = 7, H1 = 23, span = H1 - H0;
+        const occ = occurrences(evs, start, addDays(start, 7));
+        const heads = [], alld = [], cols = [];
+        for (let i = 0; i < 7; i++) {
+          const d = addDays(start, i);
+          const dayOcc = occ.filter(o => o.start < addDays(d, 1) && o.end > d);
+          heads.push(html`<div class="wh ${sameDay(d, now) ? 'today' : ''}" data-day="${ymd(d)}"><small class="muted">${DAYS_SHORT[d.getDay()]}</small><b>${d.getDate()}</b></div>`);
+          alld.push(html`<div class="allday">${dayOcc.filter(o => o.allDay).map(o => html`<div class="pill" style="--c:${evColor(o.ev)}">${o.ev.emoji || ''}${eventTitle(o)}</div>`)}</div>`);
+          const timed = dayOcc.filter(o => !o.allDay);
+          // reparto en columnas si se solapan
+          const lanes = [];
+          const blocks = timed.map(o => {
+            occIndex.set(o.key, o);
+            const s = Math.max(H0, o.start.getHours() + o.start.getMinutes() / 60 + (sameDay(o.start, d) ? 0 : -24));
+            const e = Math.min(H1, (sameDay(o.end, d) ? o.end.getHours() + o.end.getMinutes() / 60 : 24));
+            let lane = lanes.findIndex(x => x <= s); if (lane < 0) { lane = lanes.length; lanes.push(e); } else lanes[lane] = e;
+            return { o, s, e: Math.max(e, s + 0.5), lane };
+          });
+          const nl = Math.max(1, lanes.length);
+          const nowTop = sameDay(d, now) ? ((now.getHours() + now.getMinutes() / 60 - H0) / span * 100) : -1;
+          cols.push(html`<div class="daycol" data-day="${ymd(d)}">
+            ${Array.from({ length: span }, (_, h) => html`<div class="line" style="top:${(h / span * 100).toFixed(3)}%"></div>`)}
+            ${blocks.map(b => html`<div class="blk" data-ev="${b.o.key}" style="--c:${evColor(b.o.ev)};top:${((b.s - H0) / span * 100).toFixed(2)}%;height:${((b.e - b.s) / span * 100).toFixed(2)}%;left:${(3 + b.lane * 94 / nl).toFixed(1)}%;right:auto;width:${(94 / nl - 1).toFixed(1)}%">
+              ${b.o.ev.emoji || ''}${eventTitle(b.o)}<small>${hm(b.o.start)}–${hm(b.o.end)}</small></div>`)}
+            ${nowTop >= 0 && nowTop <= 100 ? html`<div class="nowline" style="top:${nowTop.toFixed(2)}%"></div>` : ''}
+          </div>`);
+        }
+        main = html`<div class="week"><div></div>${heads}<div></div>${alld}
+          <div class="hours">${Array.from({ length: span }, (_, h) => html`<div class="h" style="top:${(h / span * 100).toFixed(3)}%">${H0 + h}:00</div>`)}</div>${cols}</div>`;
+      } else {
+        const from = startOfDay(now);
+        const occ = occurrences(evs, from, addDays(from, 30));
+        let lastDay = '';
+        main = html`<div class="agenda-list">${occ.length ? occ.map(o => {
+          const k = ymd(o.start < from ? from : o.start);
+          const head = k !== lastDay ? html`<div class="tag" style="margin-top:.6rem">${relDay(parseLocal(k), now)} · ${fmt(parseLocal(k), { day: 'numeric', month: 'long' })}</div>` : '';
+          lastDay = k;
+          return html`${head}${evRow(o, now)}`;
+        }) : html`<div class="empty">No hay nada en los próximos 30 días</div>`}</div>`;
+      }
+
+      const sel = cal.sel;
+      const selOcc = occurrences(evs, sel, addDays(sel, 1));
+      return html`<div class="calendar" style="height:100%">
+        <section class="cal-main glass">
+          <div class="cal-head"><h2>${title}</h2>
+            <div class="seg">${[['month', 'Mes'], ['week', 'Semana'], ['agenda', 'Agenda']].map(([k, l]) => html`<button class="${cal.mode === k ? 'on' : ''}" data-calmode="${k}">${l}</button>`)}</div>
+            <button class="btn icon glass press" data-cal="-1">‹</button><button class="btn glass press" data-cal="0">Hoy</button><button class="btn icon glass press" data-cal="1">›</button>
+          </div>${main}
+        </section>
+        <aside class="side glass"><div class="tag">${relDay(sel, now)}</div><h3>${cap(fmt(sel, { weekday: 'long', day: 'numeric', month: 'long' }))}</h3>
+          <div class="agenda-list">${selOcc.length ? selOcc.map(o => evRow(o, now)) : html`<div class="empty">Día libre 🌿</div>`}</div>
+          ${weatherForDay(sel)}
+        </aside>
+      </div>`;
+    },
+
+    notes() {
+      const st = S(), t = ymd(new Date());
+      const notes = (st.notes || []).filter(n => !n.expires || n.expires >= t).slice().sort((a, b) => (b.pinned - a.pinned) || (b.created - a.created));
+      if (!notes.length) return html`<div class="glass card" style="height:100%;justify-content:center;align-items:center"><div class="big-emoji">📝</div><h2>El muro está vacío</h2><p class="muted">Deja un mensaje desde el móvil: texto, dibujo o para alguien en concreto.</p></div>`;
+      return html`<div class="wall">${notes.map(n => {
+        const a = mem(n.author), to = mem(n.to);
+        return html`<article class="note ${to ? 'to' : ''}" style="--nc:${FC.NOTE_COLORS[n.color] || FC.NOTE_COLORS.yellow};${to ? '--c:' + safeColor(to.color) : ''}" data-note="${n.id}">
+          ${n.pinned ? html`<span class="pin">📌</span>` : ''}
+          ${to ? html`<div class="tag" style="color:#333">Para ${to.emoji} ${to.name}</div>` : ''}
+          ${n.text ? html`<div class="txt ${n.style === 'hand' ? 'hand' : ''}">${n.text}</div>` : ''}
+          ${n.img && /^data:image\/(png|jpeg|webp);base64,/.test(n.img) ? html`<img src="${n.img}" alt="">` : ''}
+          <div class="meta">${a ? avatar(a, 'sm') : ''}<span>${a ? a.name : ''} · ${ago(n.created)}</span>
+            <span class="reacts">${Object.entries(n.reactions || {}).map(([e, c]) => html`<span>${e} ${c}</span>`)}</span></div>
+        </article>`;
+      })}</div>`;
+    },
+
+    house() {
+      const st = S(), now = new Date();
+      const shop = (st.shopping || []);
+      const cats = {};
+      for (const it of shop) (cats[it.cat || 'otros'] = cats[it.cat || 'otros'] || []).push(it);
+      const ws = startOfWeek(now, st.settings.weekStart ?? 1);
+      const meal = (d, slot) => ((st.meals || []).find(m => m.date === d && m.slot === slot) || {}).text || '';
+      const chores = st.chores || [];
+      return html`<div class="homeview" style="height:100%">
+        <section class="card glass"><header><h2>🛒 Lista de la compra</h2><span class="chip">${shop.filter(x => !x.done).length} pendientes</span></header>
+          <div class="body scroll">${shop.length ? Object.entries(cats).map(([c, items]) => html`<div class="tag catlabel">${c}</div>
+            ${items.sort((a, b) => a.done - b.done).map(it => html`<div class="li press" data-shop="${it.id}"><span class="check ${it.done ? 'on' : ''}"></span>
+              <span class="grow ${it.done ? 'done-text' : ''}">${it.text}</span><span class="qty">${it.qty || ''}</span></div>`)}`) : html`<div class="empty">Lista vacía 🎉</div>`}</div></section>
+        <section class="card glass"><header><h2>🧹 Tareas</h2><span class="chip">${chores.filter(c => FC.choreDone(c)).length}/${chores.length} hechas</span></header>
+          <div class="body scroll">${chores.length ? chores.map(c => {
+            const done = FC.choreDone(c), who = mem(done ? c.doneBy : c.memberId);
+            return html`<div class="li press" data-chore="${c.id}"><span class="check ${done ? 'on' : ''}"></span><span class="emoji">${c.emoji || '✅'}</span>
+              <span class="grow"><span class="${done ? 'done-text' : ''}">${c.title}</span><br><small class="muted">${c.freq === 'weekly' ? 'Semanal' : c.freq === 'once' ? 'Una vez' : 'Diaria'} · +${c.points || 0} ⭐</small></span>${who ? avatar(who, 'sm') : html`<span class="chip">Cualquiera</span>`}</div>`;
+          }) : html`<div class="empty">Sin tareas</div>`}</div></section>
+        <section class="card glass"><header><h2>🍽️ Menú de la semana</h2></header>
+          <div class="body"><div class="meals"><div></div><div class="h">Comida</div><div class="h">Cena</div>
+          ${Array.from({ length: 7 }, (_, i) => { const d = addDays(ws, i), k = ymd(d), t = sameDay(d, now) ? 'today' : '';
+            return html`<div class="d ${t}">${cap(DAYS_SHORT[d.getDay()])}<small>${d.getDate()}</small></div><div class="m ${t}">${meal(k, 'comida')}</div><div class="m ${t}">${meal(k, 'cena')}</div>`; })}
+          </div></div></section>
+      </div>`;
+    },
+
+    family() {
+      const st = S(), now = new Date(), t = ymd(now);
+      const moods = (st.moods || {})[t] || {};
+      const statuses = st.statuses || {};
+      const cards = (st.members || []).map(m => {
+        const s = statuses[m.id] && FC.STATUSES.find(x => x.id === statuses[m.id].status);
+        const routines = (st.routines || []).filter(r => r.memberId === m.id);
+        const week = Array.from({ length: 7 }, (_, i) => { const d = addDays(now, i - 6); return { d, e: ((st.moods || {})[ymd(d)] || {})[m.id] || '·' }; });
+        return html`<section class="card glass member-card">
+          ${avatar(m, 'lg')}<h2>${m.name}</h2>
+          <div class="row">${s ? html`<span class="chip" style="background:${s.color}33">${s.emoji} ${statuses[m.id].text || s.label}</span>` : html`<span class="chip">Sin estado</span>`}
+            ${moods[m.id] ? html`<span class="chip">${moods[m.id]} ${FC.MOOD_LABEL[moods[m.id]] || ''}</span>` : ''}</div>
+          <div class="stat"><div><b>⭐ ${FC.points(st, m.id)}</b><small>estrellas</small></div><div><b>🔥 ${FC.streak(st, m.id)}</b><small>racha</small></div></div>
+          <div class="mood-week">${week.map(w => html`<span>${w.e}<small>${DAYS_SHORT[w.d.getDay()][0]}</small></span>`)}</div>
+          ${routines.map(r => { const p = (r.progress || {})[t] || {}; const done = r.steps.filter(x => p[x.id]).length;
+            return html`<div class="routine"><div class="row"><b>${r.emoji || '📋'} ${r.name}</b><span class="grow"></span><small class="muted">${done}/${r.steps.length}</small></div>
+              <div class="progress"><i style="width:${r.steps.length ? done / r.steps.length * 100 : 0}%"></i></div>
+              <div class="steps">${r.steps.map(x => html`<span class="step ${p[x.id] ? 'on' : ''}" data-step="${r.id}|${x.id}">${x.emoji || '•'} ${x.text}</span>`)}</div></div>`; })}
+        </section>`;
+      });
+      const grat = (st.gratitude || []).slice(-5).reverse();
+      const rewards = st.rewards || [];
+      cards.push(html`<section class="card glass"><header><h2>🫙 Tarro de gratitud</h2><span class="chip">${(st.gratitude || []).length}</span></header>
+        <div class="body jar">${grat.length ? grat.map(g => { const a = mem(g.author); return html`<div class="g">💛 ${g.text} <small class="muted">— ${a ? a.name : ''}</small></div>`; }) : html`<div class="empty">¿Qué agradecéis hoy?</div>`}</div>
+        <header><h2>🎁 Recompensas</h2></header>
+        <div class="body">${rewards.map(r => html`<div class="tip-row"><i>${r.emoji || '🎁'}</i><span class="grow">${r.title}</span><b>⭐ ${r.cost}</b></div>`)}</div></section>`);
+      return html`<div class="familyview" style="height:100%">${cards}</div>`;
+    },
+
+    photos() {
+      const ph = (S().photos || []).slice().reverse();
+      if (!ph.length) return html`<div class="glass card" style="height:100%;justify-content:center;align-items:center"><div class="big-emoji">🖼️</div><h2>Aún no hay fotos</h2><p class="muted">Súbelas desde el móvil: aparecerán aquí y en el salvapantallas.</p></div>`;
+      return html`<div class="col" style="height:100%"><div class="row"><h2 class="grow">🖼️ Álbum familiar</h2><button class="btn glass press" data-saver="1">▶︎ Pase de fotos</button></div>
+        <div class="photos">${ph.map(p => html`<div class="ph"><img loading="lazy" src="/photos/${p.file}" alt="">${p.caption ? html`<span class="glass dark">${p.caption}</span>` : ''}</div>`)}</div></div>`;
+    },
+
+    extras() {
+      const st = S(), now = new Date(), t = ymd(now);
+      const polls = (st.polls || []).filter(p => !p.closed).slice(-2).reverse();
+      const cds = (st.countdowns || []).map(c => ({ c, n: daysBetween(now, parseLocal(c.date)) })).filter(x => x.n >= 0).sort((a, b) => a.n - b.n).slice(0, 5);
+      const caps = (st.capsules || []).slice().sort((a, b) => a.openDate < b.openDate ? -1 : 1).slice(-4);
+      const [quote, author] = FC.quoteOfDay();
+      const w = st.settings.wifi || {};
+      return html`<div class="extras" style="height:100%">
+        <section class="card glass"><header><h2>🗳️ Votaciones</h2></header><div class="body scroll">
+          ${polls.length ? polls.map(p => { const votes = Object.entries(p.votes || {}); const total = votes.length || 1;
+            return html`<div class="col"><b style="font-size:1.15rem">${p.question}</b>${p.options.map(o => { const vs = votes.filter(v => v[1] === o.id);
+              return html`<div class="poll-opt"><i style="width:${(vs.length / total * 100).toFixed(0)}%"></i><span>${o.text}</span><span class="voters">${vs.map(v => mem(v[0])).filter(Boolean).map(m => avatar(m, 'sm'))} <b>${vs.length}</b></span></div>`; })}</div>`; })
+            : html`<div class="empty">Crea una votación desde el móvil: «¿Qué cenamos el viernes?»</div>`}</div></section>
+        <section class="card glass"><header><h2>⏳ Cuentas atrás</h2></header><div class="body">
+          ${cds.length ? cds.map(({ c, n }) => html`<div class="cd"><div class="num">${n === 0 ? '¡HOY!' : n}<small>${n === 0 ? '' : n === 1 ? 'día' : 'días'}</small></div><span class="big-emoji" style="font-size:1.8rem">${c.emoji || '🎉'}</span><div class="grow"><b>${c.title}</b><br><small class="muted">${cap(fmt(parseLocal(c.date), { weekday: 'long', day: 'numeric', month: 'long' }))}</small></div></div>`)
+            : html`<div class="empty">Añade cuentas atrás para vacaciones, viajes o fiestas</div>`}</div></section>
+        <section class="card glass"><header><h2>💌 Cápsula del tiempo</h2></header><div class="body scroll">
+          ${caps.length ? caps.map(c => { const a = mem(c.author), open = !c.locked; const n = daysBetween(now, parseLocal(c.openDate));
+            return html`<div class="capsule ${open ? 'open' : ''}"><span class="lock">${open ? '💌' : '🔒'}</span><div class="grow">
+              ${open ? html`<b>${c.message}</b>` : html`<b>Mensaje sellado</b>`}<br><small class="muted">${a ? 'De ' + a.name : ''} ${open ? '· abierta el ' + fmt(parseLocal(c.openDate), { day: 'numeric', month: 'short', year: 'numeric' }) : `· se abre en ${n} día${n === 1 ? '' : 's'}`}</small></div></div>`; })
+            : html`<div class="empty">Escribid mensajes al futuro: se quedan sellados hasta la fecha elegida.</div>`}</div></section>
+        <section class="card glass"><header><h2>💬 Pregunta del día</h2></header><div class="body">
+          <div class="qod" style="font-size:1.6rem">${FC.questionOfDay()}</div>
+          <div class="muted" style="margin-top:auto">«${quote}» — ${author}</div></div></section>
+        <section class="card glass"><header><h2>📱 Conecta tu móvil</h2></header><div class="body row" style="align-items:center">
+          <div class="qr"><img src="/api/pairqr" alt="QR"></div>
+          <div class="col"><span class="muted">Escanea el código con la cámara del móvil para usarlo como mando.</span>
+            <span class="muted">PIN: <b style="font-size:1.4rem;color:#fff;letter-spacing:.2em">${st.settings.requirePin ? st.settings.pin : '—'}</b></span>
+            <small class="faint" id="remote-url"></small></div></div></section>
+        <section class="card glass"><header><h2>📶 WiFi para invitados</h2></header><div class="body row" style="align-items:center">
+          ${w.ssid ? html`<div class="qr"><img src="/api/wifiqr?v=${encodeURIComponent(w.ssid + w.pass)}" alt="WiFi"></div><div class="col"><b style="font-size:1.3rem">${w.ssid}</b><span class="muted">Escanea para conectarte sin escribir la contraseña.</span></div>`
+            : html`<div class="empty">Configura la WiFi de invitados en Ajustes del mando.</div>`}</div></section>
+      </div>`;
+    }
+  };
+
+  function miniNote(n) {
+    const a = mem(n.author), to = mem(n.to);
+    return html`<div class="mini-note" style="--nc:${FC.NOTE_COLORS[n.color] || FC.NOTE_COLORS.yellow}" data-go="notes">
+      ${n.pinned ? '📌 ' : ''}${to ? html`<b>Para ${to.name}: </b>` : ''}${(n.text || '').slice(0, 140)}${n.img && !n.text ? html`<img src="${n.img}" alt="">` : ''}
+      <small>${a ? avatar(a, 'sm') : ''}${a ? a.name : ''} · ${ago(n.created)}</small></div>`;
+  }
+
+  function weatherCard() {
+    const w = FC.weather;
+    if (!w || !w.daily) return html`<header><h2>🌤️ Tiempo</h2></header><div class="empty">Cargando el tiempo… (necesita Internet)</div>`;
+    const now = new Date();
+    const hours = [];
+    if (w.hourly) {
+      const i0 = w.hourly.time.findIndex(t => new Date(t) > now);
+      for (let i = Math.max(0, i0); i < Math.min(w.hourly.time.length, i0 + 18) && hours.length < 6; i += 3) {
+        hours.push(html`<span>${new Date(w.hourly.time[i]).getHours()}h<b>${wIcon(w.hourly.weather_code[i])}</b>${Math.round(w.hourly.temperature_2m[i])}°</span>`);
+      }
+    }
+    return html`<header><h2>${wIcon(w.current?.weather_code, w.current?.is_day)} ${w.place || 'Tiempo'}</h2><span class="chip">${wText(w.current?.weather_code)}</span></header>
+      <div class="wx-hours">${hours}</div>
+      <div class="wx-days">${w.daily.time.slice(0, 7).map((t, i) => { const d = parseLocal(t);
+        return html`<div class="${i === 0 ? 'today' : ''}"><small>${i === 0 ? 'Hoy' : cap(DAYS_SHORT[d.getDay()])}</small><b>${wIcon(w.daily.weather_code[i])}</b>
+          <span>${Math.round(w.daily.temperature_2m_max[i])}°</span><small>${Math.round(w.daily.temperature_2m_min[i])}°</small>
+          <span class="rain">${w.daily.precipitation_probability_max[i] >= 20 ? '💧' + w.daily.precipitation_probability_max[i] + '%' : ' '}</span></div>`; })}</div>`;
+  }
+  function weatherForDay(d) {
+    const w = FC.weather;
+    if (!w || !w.daily) return '';
+    const i = w.daily.time.indexOf(ymd(d));
+    if (i < 0) return '';
+    return html`<div class="tip-row" style="margin-top:auto"><i>${wIcon(w.daily.weather_code[i])}</i><span>${wText(w.daily.weather_code[i])} · ${Math.round(w.daily.temperature_2m_min[i])}° / ${Math.round(w.daily.temperature_2m_max[i])}°${w.daily.precipitation_probability_max[i] ? ' · 💧' + w.daily.precipitation_probability_max[i] + '%' : ''}</span></div>`;
+  }
+
+  // ------------------------------------------------------------------ pizarra
+  let board = null, boardHost = null, boardStyle = { color: '#ffffff', size: 6, tool: 'pen', member: 'pantalla' };
+  const pending = new Map();
+  const thumbs = new Map();
+  let clearArmed = 0;
+
+  function mountBoard(host) {
+    const st = S();
+    if (board && boardHost && host.contains(boardHost)) { renderBoardTools(); return; }
+    host.innerHTML = `<div class="view boardview">
+      <section class="board-frame glass"><div class="board-host bg-${esc(st.board.bg || 'glass')}"><canvas></canvas></div><div class="board-empty"></div></section>
+      <aside class="board-tools glass"></aside></div>`;
+    boardHost = $('.board-host', host);
+    board = new Board($('canvas', host), { maxDpr: Glass.quality === 'lite' ? 1 : 2, lite: Glass.quality === 'lite' });
+    board.setStrokes(st.board.strokes);
+    for (const s of pending.values()) board.liveStart(s);
+    board.enableDrawing(() => boardStyle, m => FC.send(m));
+    renderBoardTools();
+    Glass.refresh();
+  }
+  const esc = FC.esc;
+  function unmountBoard() {
+    if (board) { board.destroy(); board = null; boardHost = null; }
+  }
+  function renderBoardTools() {
+    const st = S();
+    const host = $('.board-tools');
+    if (!host) return;
+    const empty = $('.board-empty');
+    if (empty) empty.textContent = st.board.strokes.length || pending.size ? '' : '🎨 Dibuja aquí o desde el móvil';
+    host.innerHTML = html`<div class="tag">Color</div>
+      <div class="swatches">${Board.COLORS.map(c => html`<button class="sw ${c === 'rainbow' ? 'rainbow' : ''} ${boardStyle.color === c ? 'on' : ''}" style="${c !== 'rainbow' ? 'background:' + c : ''}" data-bcolor="${c}"></button>`)}</div>
+      <div class="tag">Grosor</div>
+      <div class="seg">${[3, 6, 12, 24].map(s => html`<button class="${boardStyle.size === s ? 'on' : ''}" data-bsize="${s}">${s === 3 ? '·' : s === 6 ? '•' : s === 12 ? '●' : '⬤'}</button>`)}</div>
+      <div class="tag">Herramienta</div>
+      <div class="swatches">${Board.TOOLS.map(t => html`<button class="btn icon glass press ${boardStyle.tool === t.id ? 'primary' : ''}" data-btool="${t.id}" title="${t.label}">${t.icon}</button>`)}</div>
+      <div class="tag">Fondo</div>
+      <div class="swatches">${[['glass', '🫧'], ['dark', '🌑'], ['white', '⬜'], ['grid', '#️⃣']].map(([k, i]) => html`<button class="btn icon glass press ${(st.board.bg || 'glass') === k ? 'primary' : ''}" data-bbg="${k}">${i}</button>`)}</div>
+      <button class="btn glass press block" data-bact="undo">↶ Deshacer</button>
+      <button class="btn glass press block" data-bact="save">💾 Guardar</button>
+      <button class="btn glass press block ${clearArmed > Date.now() ? 'danger' : ''}" data-bact="clear">${clearArmed > Date.now() ? '¿Seguro? Toca otra vez' : '🗑️ Borrar todo'}</button>
+      ${(st.boards || []).length ? html`<div class="tag">Galería</div>${(st.boards || []).slice(-6).reverse().map(b => {
+        if (!thumbs.has(b.id)) thumbs.set(b.id, Board.thumb(b.strokes, 200));
+        return html`<button class="glass press" style="border:0;padding:.3rem;border-radius:1rem;cursor:pointer" data-bload="${b.id}" title="${b.name}"><img src="${thumbs.get(b.id)}" style="width:100%;border-radius:.7rem;background:rgba(0,0,0,.25)"></button>`;
+      })}` : ''}`.s;
+  }
+
+  FC.on('draw', m => {
+    const st = S(); if (!st) return;
+    if (m.phase === 'start') {
+      const s = { id: m.id, color: m.color, size: m.size, tool: m.tool, member: m.member, pts: (m.pts || []).slice() };
+      pending.set(m.id, s);
+      if (board) { board.liveStart(s); const e = $('.board-empty'); if (e) e.textContent = ''; }
+      else if (current !== 'board' && !saverOn) {
+        const who = mem(m.member);
+        toast(`${who ? who.emoji + ' ' + who.name : 'Alguien'} está dibujando en la pizarra 🎨`);
+      }
+    } else if (m.phase === 'move') {
+      const s = pending.get(m.id); if (!s) return;
+      if (board && board.live.has(m.id)) board.liveMove(m.id, m.pts || []); else s.pts.push(...(m.pts || []));
+    } else if (m.phase === 'end') {
+      const s = pending.get(m.id); if (!s) return;
+      pending.delete(m.id);
+      if (board && board.live.has(m.id)) board.liveEnd(m.id); else st.board.strokes.push(s);
+    }
+  });
+
+  const ghosts = new Map();
+  FC.on('cursor', m => {
+    if (!board) return;
+    const r = board.canvas.getBoundingClientRect();
+    let g = ghosts.get(m.member);
+    const who = mem(m.member);
+    if (!g) {
+      g = document.createElement('div'); g.className = 'ghost';
+      g.textContent = who ? `${who.emoji || ''} ${who.name}` : '✏️';
+      g.style.setProperty('--c', who ? safeColor(who.color) : '#fff');
+      $('#cursors').appendChild(g); ghosts.set(m.member, g);
+    }
+    g.style.left = (r.left + m.x / 10000 * r.width) + 'px';
+    g.style.top = (r.top + m.y / 10000 * r.height) + 'px';
+    g.style.opacity = 1;
+    clearTimeout(g._t); g._t = setTimeout(() => { g.style.opacity = 0; }, 1500);
+  });
+
+  // ------------------------------------------------------------------ barra superior
+  let tipIdx = 0, lastTicker = 0;
+  function tick() {
+    const now = new Date(FC.now());
+    $('#clock-h').textContent = hm(now);
+    $('#clock-s').textContent = String(now.getSeconds()).padStart(2, '0');
+    $('#clock-date').textContent = cap(fmt(now, { weekday: 'long', day: 'numeric', month: 'long' }));
+    if (S() && Date.now() - lastTicker > 9000) { lastTicker = Date.now(); renderTicker(); }
+    renderTimers();
+    if (nightEl && !nightEl.classList.contains('hidden')) renderNight();
+    if (saverOn) { const sc = $('.saver .sclock b'); if (sc) sc.textContent = hm(now); }
+  }
+  function renderTicker() {
+    const st = S(), h = new Date().getHours();
+    const greet = h < 6 ? 'Buenas noches' : h < 13 ? 'Buenos días' : h < 21 ? 'Buenas tardes' : 'Buenas noches';
+    const tips = FC.smartTips(st, FC.weather);
+    const [q, a] = FC.quoteOfDay();
+    const pool = tips.map(t => `${t.icon} ${t.text}`).concat([`💬 ${FC.questionOfDay()}`, `✨ «${q}» — ${a}`]);
+    const tip = pool[tipIdx++ % pool.length];
+    $('#ticker-inner').innerHTML = html`<div class="greet ellipsis">${greet}, ${st.settings.familyName || 'familia'} 👋</div><div class="tip ellipsis">${tip}</div>`.s;
+  }
+  function renderWeatherNow() {
+    const w = FC.weather, el = $('#weather-now');
+    if (!w || !w.current) { el.innerHTML = '<span class="wi">🌡️</span><span class="wd">Sin datos<br>del tiempo</span>'; return; }
+    const c = w.current, i = w.daily ? 0 : -1;
+    el.innerHTML = html`<span class="wi">${wIcon(c.weather_code, c.is_day)}</span><div><div class="wt">${Math.round(c.temperature_2m)}°</div>
+      <div class="wd">${i >= 0 ? `↑${Math.round(w.daily.temperature_2m_max[0])}° ↓${Math.round(w.daily.temperature_2m_min[0])}°` : ''}<br>Sensación ${Math.round(c.apparent_temperature)}°</div></div>`.s;
+  }
+  function renderFamily() {
+    const st = S();
+    $('#family-strip').innerHTML = html`${(st.members || []).map(m => { const s = (st.statuses || {})[m.id]; const def = s && FC.STATUSES.find(x => x.id === s.status);
+      return html`<div class="fam" style="--c:${safeColor(m.color)}">${avatar(m)}${def ? html`<span class="st">${def.emoji}</span>` : ''}<small>${m.name}</small></div>`; })}
+      <span class="conn ${FC.connected ? '' : 'off'}" title="Conexión"></span>`.s;
+  }
+
+  // ------------------------------------------------------------------ superposiciones
+  const overlay = $('#overlay');
+  function showOverlay(content, { onClose, timeout, id } = {}) {
+    const el = document.createElement('div');
+    el.className = 'scrim';
+    if (id) el.dataset.id = id;
+    el.innerHTML = content.s || content;
+    overlay.appendChild(el);
+    const close = () => { if (!el.isConnected) return; el.remove(); clearTimeout(t); onClose && onClose(); };
+    el.addEventListener('click', e => { if (e.target === el || e.target.closest('[data-close]')) close(); });
+    const t = timeout ? setTimeout(close, timeout) : 0;
+    Glass.refresh();
+    el.close = close;
+    return el;
+  }
+
+  // Anuncios ("¡A cenar!") con respuestas desde los móviles
+  const anns = new Map();
+  function showAnnounce(a) {
+    wake();
+    const prev = anns.get(a.id); if (prev) prev.el.close();
+    const from = mem(a.from);
+    const el = showOverlay(html`<div class="announce glass strong"><div class="e">${a.emoji}</div><h1>${a.text}</h1>
+      <div class="from">${from ? `${from.emoji || ''} ${from.name} · ` : ''}${hm(new Date(a.ts))}</div>
+      ${a.rsvp ? html`<div class="answers" id="ans-${a.id}"></div><div class="faint">Responde desde el móvil</div>` : ''}
+      <button class="btn glass press" data-close>Cerrar</button></div>`, { timeout: 120000, onClose: () => anns.delete(a.id) });
+    anns.set(a.id, { a, el });
+    renderAnswers(a);
+    FC.play(a.sound === 'bell' ? 'bell' : 'chime');
+    if (a.sound === 'bell') setTimeout(() => anns.has(a.id) && FC.play('bell'), 2600);
+  }
+  function renderAnswers(a) {
+    const host = document.getElementById('ans-' + a.id);
+    if (!host) return;
+    host.innerHTML = html`${Object.entries(a.answers || {}).map(([id, ans]) => { const m = mem(id); return m ? html`<div class="ans">${avatar(m, 'sm')} ${m.name}: ${ans}</div>` : ''; })}`.s;
+  }
+  FC.on('announce', showAnnounce);
+  FC.on('rsvp', m => { const x = anns.get(m.annId); if (x) { x.a.answers[m.memberId] = m.answer; renderAnswers(x.a); FC.play('pop'); } });
+  FC.on('dismissAnnounce', m => { const x = anns.get(m.annId); if (x) x.el.close(); });
+
+  // Ruleta de decisiones
+  function showWheel(m) {
+    wake();
+    const el = showOverlay(html`<div class="wheel-box glass strong"><h1>🎡 ${m.title}</h1><div class="wheel-wrap"><canvas width="680" height="680"></canvas><div class="needle">🔻</div></div><div class="wheel-result"></div></div>`, { timeout: 30000 });
+    const cv = $('canvas', el), ctx = cv.getContext('2d');
+    const n = m.options.length, R = 340, cols = ['#ff6b9a', '#7ee0ff', '#ffd166', '#5cf2a5', '#c9a7ff', '#ffa94d', '#74c0fc', '#f783ac'];
+    const seg = Math.PI * 2 / n;
+    const draw = rot => {
+      ctx.clearRect(0, 0, 680, 680);
+      for (let i = 0; i < n; i++) {
+        ctx.beginPath(); ctx.moveTo(R, R); ctx.arc(R, R, R - 4, rot + i * seg, rot + (i + 1) * seg); ctx.closePath();
+        ctx.fillStyle = cols[i % cols.length]; ctx.fill();
+        ctx.save(); ctx.translate(R, R); ctx.rotate(rot + (i + .5) * seg);
+        ctx.fillStyle = '#1b1b2b'; ctx.font = `700 ${n > 8 ? 24 : 30}px system-ui, sans-serif`; ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+        ctx.fillText(m.options[i].slice(0, 18), R - 30, 0); ctx.restore();
+      }
+      ctx.beginPath(); ctx.arc(R, R, 46, 0, Math.PI * 2); ctx.fillStyle = 'rgba(255,255,255,.9)'; ctx.fill();
+    };
+    // La aguja está arriba (-90°). Rotación final para que el centro del resultado quede bajo la aguja.
+    const target = -Math.PI / 2 - (m.result + 0.5) * seg + Math.PI * 2 * 7 + (Math.random() - .5) * seg * 0.6;
+    const t0 = performance.now(), D = 5200;
+    let lastSeg = -1;
+    const frame = now => {
+      const p = Math.min(1, (now - t0) / D), e = 1 - Math.pow(1 - p, 4);
+      const rot = target * e;
+      draw(rot);
+      const s = Math.floor(((-Math.PI / 2 - rot) % (Math.PI * 2) + Math.PI * 4) % (Math.PI * 2) / seg);
+      if (s !== lastSeg) { lastSeg = s; if (p < 0.97) FC.play('pop'); }
+      if (p < 1) requestAnimationFrame(frame);
+      else { $('.wheel-result', el).textContent = '👉 ' + m.options[m.result]; FC.play('tada'); FC.confetti(70); }
+    };
+    requestAnimationFrame(frame);
+  }
+  FC.on('spin', showWheel);
+
+  FC.on('confetti', m => { FC.confetti(); FC.play('tada'); if (m.text) toast(m.text); });
+  const toast = FC.toast;
+
+  // Temporizadores de cocina
+  const rung = new Set();
+  let alarmEl = null;
+  function renderTimers() {
+    const st = S(); if (!st) return;
+    const host = $('#timers');
+    const now = FC.now();
+    const list = (st.timers || []).filter(t => !rung.has(t.id) || t.endsAt > now - 60e3);
+    host.innerHTML = html`${list.map(t => { const left = (t.endsAt - now) / 1000, p = Math.max(0, Math.min(1, left / t.duration));
+      return html`<div class="timer glass ${left <= 0 ? 'ringing' : ''}" data-timer="${t.id}"><svg class="ring" viewBox="0 0 36 36"><circle cx="18" cy="18" r="15" fill="none" stroke="rgba(255,255,255,.2)" stroke-width="4"/>
+        <circle cx="18" cy="18" r="15" fill="none" stroke="#7ee0ff" stroke-width="4" stroke-linecap="round" stroke-dasharray="${(p * 94.25).toFixed(2)} 94.25" transform="rotate(-90 18 18)"/></svg>
+        <div><b>${left > 0 ? mmss(left) : '¡Ya!'}</b><small>${t.emoji || '⏲️'} ${t.label}</small></div></div>`; })}`.s;
+    for (const t of list) {
+      if (t.endsAt <= now && !rung.has(t.id)) {
+        rung.add(t.id); wake();
+        if (alarmEl) alarmEl.close();
+        let n = 0;
+        const iv = setInterval(() => { if (!alarmEl || n++ > 20) return clearInterval(iv); FC.play('alarm'); }, 3000);
+        FC.play('alarm');
+        alarmEl = showOverlay(html`<div class="alarm glass strong"><div class="e">⏰</div><h1>${t.label}</h1><p class="muted">¡El temporizador ha terminado!</p><button class="btn glass press primary" data-close>Vale 👍</button></div>`,
+          { timeout: 90000, onClose: () => { clearInterval(iv); alarmEl = null; FC.remove('timers', t.id); } });
+      }
+    }
+  }
+
+  // Avisos de eventos
+  const notified = new Set();
+  function checkReminders() {
+    const st = S(); if (!st) return;
+    const now = new Date();
+    const occ = occurrences(allEvents(st), addDays(now, -1), addDays(now, 1));
+    for (const o of occ) {
+      if (o.allDay) continue;
+      const rem = o.ev.reminderMin ?? (o.ev.external ? -1 : 10);
+      if (rem < 0) continue;
+      const at = +o.start - rem * 60e3;
+      if (now >= at && now < +o.start + 60e3 && !notified.has(o.key)) {
+        notified.add(o.key);
+        wake();
+        FC.play('chime');
+        const who = (o.ev.memberIds || []).map(mem).filter(Boolean).map(m => m.emoji + ' ' + m.name).join(', ');
+        showOverlay(html`<div class="announce glass strong"><div class="e">${o.ev.emoji || '🔔'}</div><h1>${o.ev.title}</h1>
+          <div class="from">${rem > 0 ? inWords(o.start - now) : 'Ahora'} · ${hm(o.start)}${o.ev.location ? ' · 📍 ' + o.ev.location : ''}</div>
+          ${who ? html`<div class="from">${who}</div>` : ''}<button class="btn glass press" data-close>Entendido</button></div>`, { timeout: 60000 });
+      }
+    }
+  }
+
+  // ------------------------------------------------------------------ salvapantallas y modo noche
+  let lastActive = Date.now(), saverOn = false, saverEl = null, saverTimer = 0, wakeUntil = 0, forceNight = false;
+  const nightEl = $('#night');
+  function wake() {
+    lastActive = Date.now();
+    if (saverOn) stopSaver();
+    if (!nightEl.classList.contains('hidden')) { nightEl.classList.add('hidden'); wakeUntil = Date.now() + 3 * 60e3; forceNight = false; }
+  }
+  function startSaver() {
+    if (saverOn) return;
+    saverOn = true;
+    const photos = (S().photos || []).slice();
+    saverEl = document.createElement('div');
+    saverEl.className = 'saver' + (photos.length ? '' : ' nophotos');
+    saverEl.innerHTML = '<div class="sclock glass"><b></b><span></span></div>' + (photos.length ? '<div class="scap glass dark hidden"></div>' : '');
+    document.body.appendChild(saverEl);
+    $('.sclock span', saverEl).textContent = cap(fmt(new Date(), { weekday: 'long', day: 'numeric', month: 'long' }));
+    $('.sclock b', saverEl).textContent = hm(new Date());
+    let i = Math.floor(Math.random() * Math.max(1, photos.length));
+    const next = () => {
+      if (!photos.length) return;
+      const p = photos[i++ % photos.length];
+      const img = new Image();
+      img.onload = () => {
+        if (!saverOn) return;
+        $$('img', saverEl).forEach(x => { x.classList.remove('on'); setTimeout(() => x.remove(), 2100); });
+        saverEl.insertBefore(img, saverEl.firstChild);
+        requestAnimationFrame(() => img.classList.add('on'));
+        const cap = $('.scap', saverEl);
+        cap.textContent = p.caption || ''; cap.classList.toggle('hidden', !p.caption);
+      };
+      img.src = '/photos/' + p.file;
+    };
+    next();
+    saverTimer = setInterval(next, 12000);
+    saverEl.addEventListener('pointerdown', () => wake());
+  }
+  function stopSaver() {
+    saverOn = false; clearInterval(saverTimer);
+    if (saverEl) { saverEl.remove(); saverEl = null; }
+  }
+  function inNight() {
+    const st = S(); if (!st) return false;
+    if (forceNight) return true;
+    if (!st.settings.nightMode || Date.now() < wakeUntil) return false;
+    const now = hm(new Date()), a = st.settings.nightStart || '23:00', b = st.settings.nightEnd || '07:00';
+    return a < b ? now >= a && now < b : now >= a || now < b;
+  }
+  function renderNight() {
+    $('.night-clock', nightEl).textContent = hm(new Date());
+    const st = S(), now = new Date();
+    const t = startOfDay(addDays(now, now.getHours() >= 12 ? 1 : 0));
+    const first = occurrences(allEvents(st), t, addDays(t, 1)).find(o => !o.allDay && o.start > now);
+    $('.night-next', nightEl).textContent = first ? `${relDay(first.start, now)}: ${first.ev.title} a las ${hm(first.start)}` : 'Que descanséis 🌙';
+  }
+  function checkScreen() {
+    const st = S(); if (!st) return;
+    const night = inNight();
+    if (night && nightEl.classList.contains('hidden')) { stopSaver(); nightEl.classList.remove('hidden'); renderNight(); }
+    else if (!night && !nightEl.classList.contains('hidden')) nightEl.classList.add('hidden');
+    const idleMin = st.settings.screensaverMin || 0;
+    if (!night && idleMin > 0 && !saverOn && Date.now() - lastActive > idleMin * 60e3 && current !== 'board') startSaver();
+    if (!saverOn && st.settings.rotateHome && current !== 'home' && current !== 'board' && Date.now() - lastActive > 3 * 60e3) go('home');
+  }
+  nightEl.addEventListener('pointerdown', () => wake());
+
+  FC.on('screen', m => {
+    if (m.mode === 'saver') { lastActive = Date.now(); startSaver(); }
+    else if (m.mode === 'night') { stopSaver(); forceNight = true; nightEl.classList.remove('hidden'); renderNight(); }
+    else if (m.mode === 'wake') wake();
+    else if (m.mode === 'dismiss') { wake(); $$('.scrim', overlay).forEach(s => s.close && s.close()); }
+    else if (m.mode === 'reload') location.reload();
+  });
+
+  FC.on('nav', m => {
+    wake();
+    if (m.view) go(m.view);
+    if (m.calMode) { cal.mode = m.calMode; if (current !== 'calendar') go('calendar'); }
+    if (m.dir !== undefined && (current === 'calendar')) shiftCal(m.dir);
+    if (m.day) { cal.sel = parseLocal(m.day); cal.anchor = parseLocal(m.day); }
+    schedule();
+  });
+
+  function shiftCal(dir) {
+    if (dir === 0) { cal.anchor = new Date(); cal.sel = startOfDay(new Date()); return; }
+    if (cal.mode === 'month') cal.anchor = new Date(cal.anchor.getFullYear(), cal.anchor.getMonth() + dir, 1);
+    else if (cal.mode === 'week') { cal.anchor = addDays(cal.anchor, 7 * dir); cal.sel = startOfWeek(cal.anchor, S().settings.weekStart ?? 1); }
+  }
+
+  // ------------------------------------------------------------------ interacción táctil
+  document.addEventListener('pointerdown', () => { lastActive = Date.now(); }, { passive: true });
+  document.addEventListener('click', e => {
+    const t = e.target.closest('[data-go],[data-cal],[data-calmode],[data-day],[data-ev],[data-shop],[data-chore],[data-step],[data-note],[data-saver],[data-bcolor],[data-bsize],[data-btool],[data-bbg],[data-bact],[data-bload],[data-timer],[data-pick]');
+    if (!t) return;
+    const d = t.dataset, st = S();
+    if (d.go) go(d.go);
+    else if (d.cal !== undefined) { shiftCal(+d.cal); schedule(); }
+    else if (d.calmode) { cal.mode = d.calmode; schedule(); }
+    else if (d.ev) showEvent(d.ev);
+    else if (d.day) { cal.sel = parseLocal(d.day); if (cal.mode !== 'month') { cal.anchor = cal.sel; } schedule(); }
+    else if (d.shop) { const it = st.shopping.find(x => x.id === d.shop); if (it) FC.update('shopping', it.id, { done: !it.done }); }
+    else if (d.chore) {
+      const c = st.chores.find(x => x.id === d.chore); if (!c) return;
+      if (FC.choreDone(c)) FC.act('choreDone', { id: c.id, undo: true });
+      else if (c.memberId) FC.act('choreDone', { id: c.id });
+      else pickMember(`¿Quién ha hecho «${c.title}»?`, id => FC.act('choreDone', { id: c.id, memberId: id }));
+    }
+    else if (d.step) { const [rid, sid] = d.step.split('|'); const r = st.routines.find(x => x.id === rid); if (r) FC.act('routineStep', { id: rid, stepId: sid, done: !((r.progress || {})[ymd(new Date())] || {})[sid] }); }
+    else if (d.note) FC.act('react', { id: d.note, emoji: '❤️' });
+    else if (d.saver) startSaver();
+    else if (d.bcolor) { boardStyle.color = d.bcolor; if (boardStyle.tool === 'eraser') boardStyle.tool = 'pen'; renderBoardTools(); }
+    else if (d.bsize) { boardStyle.size = +d.bsize; renderBoardTools(); }
+    else if (d.btool) { boardStyle.tool = d.btool; renderBoardTools(); }
+    else if (d.bbg) FC.merge('board', { bg: d.bbg });
+    else if (d.bload) FC.act('boardLoad', { id: d.bload });
+    else if (d.bact === 'undo') FC.act('boardUndo', { member: 'pantalla' });
+    else if (d.bact === 'save') FC.act('boardSave', { name: 'Pizarra ' + fmt(new Date(), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }), by: 'pantalla' });
+    else if (d.bact === 'clear') {
+      if (clearArmed > Date.now()) { clearArmed = 0; FC.act('boardClear'); }
+      else { clearArmed = Date.now() + 3000; setTimeout(renderBoardTools, 3100); }
+      renderBoardTools();
+    }
+  });
+
+  function pickMember(title, cb) {
+    const el = showOverlay(html`<div class="ev-detail glass strong"><h1>${title}</h1><div class="row wrap">${(S().members || []).map(m => html`<button class="btn glass press" data-pick="${m.id}">${avatar(m, 'sm')} ${m.name}</button>`)}</div><button class="btn glass press" data-close>Cancelar</button></div>`);
+    el.addEventListener('click', e => { const b = e.target.closest('[data-pick]'); if (b) { cb(b.dataset.pick); el.close(); } });
+  }
+
+  function showEvent(key) {
+    const o = occIndex.get(key); if (!o) return;
+    const ev = o.ev, who = (ev.memberIds || []).map(mem).filter(Boolean);
+    const rep = { daily: 'Cada día', weekly: 'Cada semana', monthly: 'Cada mes', yearly: 'Cada año' }[(ev.repeat || {}).freq];
+    showOverlay(html`<div class="ev-detail glass strong" style="box-shadow: inset 6px 0 0 ${evColor(ev)}">
+      <div class="tag">${ev.external ? '📥 ' + ev.external : ev.kind === 'birthday' ? '🎂 Cumpleaños' : 'Evento'}</div>
+      <h1>${ev.emoji || ''} ${eventTitle(o)}</h1>
+      <div class="muted" style="font-size:1.2rem">🗓️ ${cap(fmt(o.start, { weekday: 'long', day: 'numeric', month: 'long' }))}${o.allDay ? ' · todo el día' : ` · ${hm(o.start)} – ${hm(o.end)}`}</div>
+      ${rep ? html`<div class="muted">🔁 ${rep}</div>` : ''}
+      ${ev.location ? html`<div class="muted">📍 ${ev.location}</div>` : ''}
+      ${who.length ? html`<div class="row wrap">${who.map(m => html`<span class="chip">${m.emoji} ${m.name}</span>`)}</div>` : ''}
+      ${ev.notes ? html`<p style="white-space:pre-wrap">${ev.notes}</p>` : ''}
+      <button class="btn glass press" data-close>Cerrar</button></div>`, { timeout: 45000 });
+  }
+
+  // ------------------------------------------------------------------ ajustes visuales
+  let appliedTheme = '', appliedQuality = '';
+  function themeName(st) {
+    const t = st.settings.theme || 'aurora';
+    if (t !== 'auto') return t;
+    const now = new Date();
+    if (now.getMonth() === 11 || (now.getMonth() === 0 && now.getDate() <= 6)) return 'navidad';
+    const h = now.getHours();
+    return h >= 21 || h < 7 ? 'noche' : h >= 18 ? 'atardecer' : 'aurora';
+  }
+  function applySettings() {
+    const st = S();
+    const q = params.get('q') || st.settings.quality || 'auto';
+    if (q !== appliedQuality) { appliedQuality = q; Glass.setQuality(q); if (current === 'board') { unmountBoard(); schedule(true); } }
+    const theme = themeName(st);
+    let photo = '';
+    if (theme === 'photo') { const p = (st.photos || []).find(x => x.id === st.settings.wallpaperPhoto) || (st.photos || []).slice(-1)[0]; if (p) photo = '/photos/' + p.file; }
+    const key = theme + '|' + photo;
+    if (key !== appliedTheme) { appliedTheme = key; Glass.setWallpaper(theme === 'photo' ? 'aurora' : theme, photo); }
+  }
+
+  // ------------------------------------------------------------------ arranque
+  const VIEW_COLS = {
+    home: ['events', 'extEvents', 'members', 'notes', 'meals', 'shopping', 'moods', 'pointsLog', 'chores', 'capsules', 'weather', 'settings'],
+    calendar: ['events', 'extEvents', 'members', 'weather', 'settings'],
+    notes: ['notes', 'members'], house: ['shopping', 'chores', 'meals', 'members', 'pointsLog'],
+    family: ['members', 'moods', 'statuses', 'pointsLog', 'routines', 'gratitude', 'rewards'],
+    photos: ['photos'], extras: ['polls', 'countdowns', 'capsules', 'settings', 'members'],
+    board: ['board', 'boards']
+  };
+  FC.on('change', col => {
+    if (col === '*' || col === 'settings' || col === 'photos') applySettings();
+    if (col === '*' || col === 'members' || col === 'statuses') renderFamily();
+    if (col === '*' || col === 'weather') renderWeatherNow();
+    if (col === '*') { renderTicker(); renderDock(); }
+    if (current === 'board' && board && (col === 'board' || col === '*')) {
+      board.setStrokes(S().board.strokes);
+      const h = $('.board-host'); if (h) h.className = 'board-host bg-' + (S().board.bg || 'glass');
+    }
+    if (col === '*' || (VIEW_COLS[current] || []).includes(col)) schedule();
+  });
+  FC.on('connected', () => {
+    $('#offline').classList.add('hidden'); renderFamily();
+    fetch('/api/info').then(r => r.json()).then(i => { FC.info = i; const el = $('#remote-url'); if (el) el.textContent = i.remoteUrl; }).catch(() => {});
+  });
+  FC.on('connected', m => { for (const s of m.live || []) pending.set(s.id, s); (m.announcements || []).forEach(a => { if (Date.now() - a.ts < 90000) showAnnounce(a); }); });
+  FC.on('disconnected', () => { $('#offline').classList.remove('hidden'); renderFamily(); });
+  FC.on('newday', () => schedule());
+
+  Glass.setQuality('auto');
+  Glass.setWallpaper('aurora');
+  renderDock();
+  FC.connect('display');
+  setInterval(tick, 1000);
+  setInterval(() => { checkReminders(); checkScreen(); if (current === 'home' || current === 'calendar') schedule(); if (S()) applySettings(); }, 30000);
+  setTimeout(() => { checkReminders(); checkScreen(); }, 3000);
+  tick();
+})();

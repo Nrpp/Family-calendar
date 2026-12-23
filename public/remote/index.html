@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="es" class="q-balanced">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0a0f2e">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>Mando familiar</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="../shared/icon.svg">
+  <link rel="apple-touch-icon" href="../shared/icon.svg">
+  <link rel="stylesheet" href="../shared/ui.css">
+  <link rel="stylesheet" href="remote.css">
+</head>
+<body>
+  <div id="gate" class="hidden"></div>
+  <div id="app" class="hidden">
+    <header id="top">
+      <div class="grow"><div class="tag" id="fam-name">Familia</div><h1 id="title">Mando</h1></div>
+      <span id="conn" class="conn"></span>
+      <button id="me-btn" class="glass press" aria-label="Cambiar de persona"></button>
+    </header>
+    <main id="page"></main>
+    <nav id="tabs" class="glass"></nav>
+  </div>
+  <div id="sheets"></div>
+
+  <script src="../shared/glass.js"></script>
+  <script src="../shared/core.js"></script>
+  <script src="../shared/board.js"></script>
+  <script src="remote.js"></script>
+</body>
+</html>

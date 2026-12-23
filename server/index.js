@@ -1,0 +1,478 @@
+'use strict';
+// Servidor del Calendario Familiar Liquid Glass.
+// - Sirve la pantalla (/display) para la Raspberry Pi y el mando (/remote) para los móviles.
+// - Sincroniza todo en tiempo real por WebSocket.
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const os = require('os');
+const crypto = require('crypto');
+const { WebSocketServer } = require('ws');
+const QRCode = require('qrcode-svg');
+const store = require('./store');
+const ics = require('./ics');
+
+const PORT = parseInt(process.env.PORT || '3000', 10);
+const PUBLIC = path.join(__dirname, '..', 'public');
+
+store.load();
+const S = () => store.state;
+
+// ---------------------------------------------------------------- utilidades
+const MIME = {
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json',
+  '.mp3': 'audio/mpeg', '.woff2': 'font/woff2'
+};
+
+function lanAddresses() {
+  const out = [];
+  for (const list of Object.values(os.networkInterfaces())) {
+    for (const i of list || []) if (i.family === 'IPv4' && !i.internal) out.push(i.address);
+  }
+  return out;
+}
+
+function isLocal(req) {
+  const a = req.socket.remoteAddress || '';
+  return a === '127.0.0.1' || a === '::1' || a === '::ffff:127.0.0.1';
+}
+
+function parseCookies(req) {
+  const out = {};
+  for (const part of (req.headers.cookie || '').split(';')) {
+    const i = part.indexOf('=');
+    if (i > 0) out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
+  }
+  return out;
+}
+
+function tokenOf(req, url) {
+  return url.searchParams.get('token') || parseCookies(req).fc_token || (req.headers.authorization || '').replace(/^Bearer /, '');
+}
+
+function isAuthed(req, url) {
+  if (isLocal(req) || !S().settings.requirePin) return true;
+  const t = tokenOf(req, url);
+  return !!(t && store.secrets.tokens[t]);
+}
+
+function send(res, code, body, type = 'application/json', extra = {}) {
+  const data = typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body);
+  res.writeHead(code, Object.assign({ 'Content-Type': type, 'Cache-Control': 'no-store' }, extra));
+  res.end(data);
+}
+
+function readBody(req, limit = 15 * 1024 * 1024) {
+  return new Promise((resolve, reject) => {
+    let size = 0; const chunks = [];
+    req.on('data', c => { size += c.length; if (size > limit) { reject(new Error('too large')); req.destroy(); } else chunks.push(c); });
+    req.on('end', () => { try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')); } catch (e) { reject(e); } });
+    req.on('error', reject);
+  });
+}
+
+function qrSvg(text) {
+  return new QRCode({ content: text, padding: 2, width: 256, height: 256, color: '#0b1020', background: '#ffffff', ecl: 'M', join: true }).svg();
+}
+
+function remoteUrl() {
+  const ip = lanAddresses()[0] || os.hostname() + '.local';
+  return `http://${ip}${PORT === 80 ? '' : ':' + PORT}/remote/`;
+}
+
+// ---------------------------------------------------------------- tiempo (Open-Meteo, sin API key)
+let weather = null;
+async function refreshWeather() {
+  const loc = S().settings.location || {};
+  if (typeof loc.lat !== 'number') return;
+  const q = new URLSearchParams({
+    latitude: loc.lat, longitude: loc.lon, timezone: 'auto', forecast_days: '7',
+    current: 'temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,is_day,wind_speed_10m,precipitation',
+    hourly: 'temperature_2m,precipitation_probability,weather_code',
+    daily: 'weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset,uv_index_max'
+  });
+  try {
+    const r = await fetch('https://api.open-meteo.com/v1/forecast?' + q, { signal: AbortSignal.timeout(15000) });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    weather = Object.assign(await r.json(), { fetched: Date.now(), place: loc.name });
+    broadcast({ t: 'weather', weather });
+  } catch (e) {
+    console.warn('[tiempo] No se pudo actualizar:', e.message);
+  }
+}
+
+// ---------------------------------------------------------------- calendarios externos
+async function refreshIcs() {
+  const feeds = S().settings.icsFeeds || [];
+  const evs = feeds.length ? await ics.fetchFeeds(feeds) : [];
+  S().extEvents = evs;
+  store.save();
+  broadcastCol('extEvents');
+}
+
+// ---------------------------------------------------------------- HTTP
+const failed = new Map(); // intentos de PIN fallidos por IP
+
+async function handleApi(req, res, url) {
+  const p = url.pathname;
+  const st = S();
+
+  if (p === '/api/login' && req.method === 'POST') {
+    const ip = req.socket.remoteAddress || '';
+    const f = failed.get(ip) || { n: 0, t: Date.now() };
+    if (Date.now() - f.t > 5 * 60e3) { f.n = 0; f.t = Date.now(); }
+    if (f.n >= 15) return send(res, 429, { error: 'Demasiados intentos. Espera unos minutos.' });
+    const body = await readBody(req).catch(() => ({}));
+    if (String(body.pin || '') !== String(st.settings.pin)) { f.n++; failed.set(ip, f); return send(res, 401, { error: 'PIN incorrecto' }); }
+    failed.delete(ip);
+    const token = crypto.randomBytes(18).toString('base64url');
+    store.secrets.tokens[token] = { created: Date.now(), ua: String(req.headers['user-agent'] || '').slice(0, 120) };
+    store.save();
+    return send(res, 200, { token }, 'application/json', { 'Set-Cookie': `fc_token=${token}; Path=/; Max-Age=31536000; SameSite=Lax` });
+  }
+
+  if (p === '/api/session') return send(res, 200, { ok: isAuthed(req, url), local: isLocal(req) });
+
+  if (!isAuthed(req, url)) return send(res, 401, { error: 'No autorizado' });
+
+  if (p === '/api/info') {
+    return send(res, 200, { remoteUrl: remoteUrl(), addresses: lanAddresses(), hostname: os.hostname(), port: PORT, version: require('../package.json').version });
+  }
+  if (p === '/api/pairqr') {
+    // Escanear este QR abre el mando ya emparejado (lleva el PIN). Solo se muestra en la pantalla.
+    return send(res, 200, qrSvg(remoteUrl() + '?pin=' + encodeURIComponent(st.settings.pin)), 'image/svg+xml');
+  }
+  if (p === '/api/wifiqr') {
+    const w = st.settings.wifi || {};
+    const esc = s => String(s || '').replace(/([\\;,:"])/g, '\\$1');
+    if (!w.ssid) return send(res, 404, { error: 'Sin WiFi configurada' });
+    return send(res, 200, qrSvg(`WIFI:T:${w.enc || 'WPA'};S:${esc(w.ssid)};P:${esc(w.pass)};;`), 'image/svg+xml');
+  }
+  if (p === '/api/weather') {
+    if (!weather || Date.now() - weather.fetched > 30 * 60e3) await refreshWeather();
+    return send(res, 200, weather || {});
+  }
+  if (p === '/api/geocode') {
+    try {
+      const q = new URLSearchParams({ name: url.searchParams.get('q') || '', count: '6', language: 'es', format: 'json' });
+      const r = await fetch('https://geocoding-api.open-meteo.com/v1/search?' + q, { signal: AbortSignal.timeout(10000) });
+      return send(res, 200, await r.json());
+    } catch (e) { return send(res, 502, { error: e.message }); }
+  }
+  if (p === '/api/photo' && req.method === 'POST') {
+    const body = await readBody(req).catch(() => null);
+    const m = body && typeof body.data === 'string' && body.data.match(/^data:image\/(jpeg|png|webp);base64,(.+)$/);
+    if (!m) return send(res, 400, { error: 'Imagen no válida' });
+    const id = store.uid();
+    const file = id + '.' + (m[1] === 'jpeg' ? 'jpg' : m[1]);
+    fs.writeFileSync(path.join(store.PHOTO_DIR, file), Buffer.from(m[2], 'base64'));
+    store.applyOp({ col: 'photos', op: 'add', item: { id, file, caption: String(body.caption || '').slice(0, 140), by: String(body.by || ''), w: body.w | 0, h: body.h | 0 } });
+    broadcastCol('photos');
+    return send(res, 200, { id, file });
+  }
+  if (p === '/api/export') {
+    const data = store.publicState();
+    data.capsules = st.capsules; // copia completa
+    return send(res, 200, JSON.stringify(data, null, 1), 'application/json', { 'Content-Disposition': 'attachment; filename="calendario-familiar-backup.json"' });
+  }
+  if (p === '/api/import' && req.method === 'POST') {
+    const body = await readBody(req).catch(() => null);
+    if (!body || typeof body !== 'object') return send(res, 400, { error: 'JSON no válido' });
+    for (const k of store.LISTS.concat(store.OBJECTS)) {
+      if (k in body && typeof body[k] === 'object' && body[k] !== null) st[k] = body[k];
+    }
+    store.saveNow();
+    for (const k of store.LISTS.concat(store.OBJECTS)) broadcastCol(k);
+    return send(res, 200, { ok: true });
+  }
+  return send(res, 404, { error: 'No encontrado' });
+}
+
+function serveStatic(req, res, url) {
+  let p = decodeURIComponent(url.pathname);
+  let base = PUBLIC;
+  if (p.startsWith('/photos/')) {
+    if (!isAuthed(req, url)) return send(res, 401, 'No autorizado', 'text/plain');
+    base = store.PHOTO_DIR; p = p.slice('/photos'.length);
+  }
+  if (p.endsWith('/')) p += 'index.html';
+  const file = path.normalize(path.join(base, p));
+  if (!file.startsWith(base)) return send(res, 403, 'Prohibido', 'text/plain');
+  fs.stat(file, (err, stat) => {
+    if (err || !stat.isFile()) {
+      if (!path.extname(p)) { res.writeHead(301, { Location: url.pathname + '/' }); return res.end(); }
+      return send(res, 404, 'No encontrado', 'text/plain');
+    }
+    const type = MIME[path.extname(file).toLowerCase()] || 'application/octet-stream';
+    const cache = base === store.PHOTO_DIR ? 'public, max-age=31536000, immutable' : 'no-cache';
+    res.writeHead(200, { 'Content-Type': type, 'Content-Length': stat.size, 'Cache-Control': cache });
+    fs.createReadStream(file).pipe(res);
+  });
+}
+
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url, 'http://x');
+  try {
+    if (url.pathname === '/') {
+      res.writeHead(302, { Location: isLocal(req) ? '/display/' : '/remote/' });
+      return res.end();
+    }
+    if (url.pathname.startsWith('/api/')) return await handleApi(req, res, url);
+    return serveStatic(req, res, url);
+  } catch (e) {
+    console.error(e);
+    send(res, 500, { error: 'Error interno' });
+  }
+});
+
+// ---------------------------------------------------------------- WebSocket
+const wss = new WebSocketServer({ noServer: true, maxPayload: 2 * 1024 * 1024 });
+const pendingStrokes = new Map();
+const announcements = []; // últimos anuncios (para quien se conecte tarde)
+
+function broadcast(msg, except) {
+  const data = JSON.stringify(msg);
+  for (const c of wss.clients) if (c !== except && c.readyState === 1) c.send(data);
+}
+function broadcastCol(col) {
+  broadcast({ t: 'col', col, value: store.publicCol(col) });
+}
+
+server.on('upgrade', (req, socket, head) => {
+  const url = new URL(req.url, 'http://x');
+  if (url.pathname !== '/ws' || !isAuthed(req, url)) { socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n'); return socket.destroy(); }
+  wss.handleUpgrade(req, socket, head, ws => {
+    ws.role = url.searchParams.get('role') || (isLocal(req) ? 'display' : 'remote');
+    ws.isAlive = true;
+    wss.emit('connection', ws, req);
+  });
+});
+
+wss.on('connection', ws => {
+  ws.on('pong', () => { ws.isAlive = true; });
+  ws.send(JSON.stringify({
+    t: 'hello', role: ws.role, serverTime: Date.now(), state: store.publicState(), weather,
+    live: [...pendingStrokes.values()], announcements: announcements.filter(a => Date.now() - a.ts < 10 * 60e3)
+  }));
+  ws.on('message', raw => {
+    let m;
+    try { m = JSON.parse(raw); } catch (e) { return; }
+    try { handleMessage(ws, m); } catch (e) { console.error('[ws]', e); }
+  });
+});
+
+setInterval(() => {
+  for (const ws of wss.clients) {
+    if (!ws.isAlive) { ws.terminate(); continue; }
+    ws.isAlive = false; ws.ping();
+  }
+}, 30000);
+
+const RELAY = new Set(['nav', 'screen', 'cursor', 'ping', 'confetti', 'wheel-close', 'say']);
+
+function handleMessage(ws, m) {
+  const st = S();
+  if (m.t === 'op') {
+    const col = store.applyOp(m);
+    if (col) {
+      broadcastCol(col);
+      if (col === 'settings' && m.patch) {
+        if (m.patch.location) refreshWeather();
+        if (m.patch.icsFeeds) refreshIcs();
+      }
+    }
+    return;
+  }
+
+  if (m.t === 'draw') {
+    // Trazos en vivo de la pizarra: se reenvían a todos mientras se dibujan.
+    if (m.phase === 'start') {
+      pendingStrokes.set(m.id, { id: m.id, color: String(m.color || '#fff').slice(0, 30), size: +m.size || 4, tool: m.tool || 'pen', member: m.member || '', pts: Array.isArray(m.pts) ? m.pts.slice(0, 4000) : [] });
+    } else if (m.phase === 'move') {
+      const s = pendingStrokes.get(m.id);
+      if (s && Array.isArray(m.pts) && s.pts.length < 6000) s.pts.push(...m.pts);
+    } else if (m.phase === 'end') {
+      const s = pendingStrokes.get(m.id);
+      if (s) {
+        pendingStrokes.delete(m.id);
+        if (s.pts.length) {
+          st.board.strokes.push(s);
+          if (st.board.strokes.length > 1500) st.board.strokes.splice(0, st.board.strokes.length - 1500);
+          store.save();
+        }
+      }
+    }
+    broadcast(m, ws);
+    return;
+  }
+
+  if (m.t === 'act') return handleAct(ws, m);
+  if (RELAY.has(m.t)) return broadcast(m, ws);
+}
+
+function addPoints(memberId, points, reason) {
+  S().pointsLog.push({ id: store.uid(), memberId, points, reason, ts: Date.now(), date: store.today() });
+  if (S().pointsLog.length > 3000) S().pointsLog.splice(0, S().pointsLog.length - 3000);
+}
+function pointsOf(memberId) {
+  return S().pointsLog.filter(p => p.memberId === memberId).reduce((a, p) => a + p.points, 0);
+}
+
+function handleAct(ws, m) {
+  const st = S();
+  const reply = msg => ws.readyState === 1 && ws.send(JSON.stringify(msg));
+  switch (m.a) {
+    case 'vote': {
+      const poll = st.polls.find(p => p.id === m.pollId);
+      if (!poll || poll.closed) return;
+      poll.votes = poll.votes || {};
+      if (poll.votes[m.voter] === m.optionId) delete poll.votes[m.voter];
+      else poll.votes[m.voter] = m.optionId;
+      store.save(); broadcastCol('polls'); return;
+    }
+    case 'choreDone': {
+      const c = st.chores.find(x => x.id === m.id);
+      if (!c) return;
+      const who = m.memberId || c.memberId;
+      if (m.undo) {
+        if (c.lastDone) addPoints(c.doneBy || who, -(c.points || 0), 'Deshacer: ' + c.title);
+        c.lastDone = ''; c.doneBy = '';
+      } else {
+        c.lastDone = store.today(); c.doneBy = who;
+        if (who) addPoints(who, c.points || 0, c.title);
+        broadcast({ t: 'confetti', memberId: who, text: `+${c.points || 0} ⭐ ${c.title}` });
+      }
+      store.save(); broadcastCol('chores'); broadcastCol('pointsLog'); return;
+    }
+    case 'points': {
+      if (!m.memberId || !Number.isFinite(+m.points)) return;
+      addPoints(m.memberId, Math.round(+m.points), String(m.reason || 'Puntos extra').slice(0, 80));
+      store.save(); broadcastCol('pointsLog'); return;
+    }
+    case 'redeem': {
+      const r = st.rewards.find(x => x.id === m.rewardId);
+      if (!r || !m.memberId) return;
+      if (pointsOf(m.memberId) < r.cost) return reply({ t: 'toast', text: 'No hay suficientes estrellas todavía ⭐', kind: 'warn' });
+      addPoints(m.memberId, -r.cost, 'Canje: ' + r.title);
+      store.save(); broadcastCol('pointsLog');
+      const mem = st.members.find(x => x.id === m.memberId);
+      broadcast({ t: 'confetti', memberId: m.memberId, text: `${mem ? mem.name : ''} canjea ${r.emoji || '🎁'} ${r.title}` });
+      return;
+    }
+    case 'announce': {
+      const a = { t: 'announce', id: store.uid(), text: String(m.text || '').slice(0, 200), emoji: String(m.emoji || '📣').slice(0, 8), from: m.from || '', rsvp: !!m.rsvp, ts: Date.now(), answers: {}, sound: m.sound || 'chime' };
+      announcements.push(a); if (announcements.length > 20) announcements.shift();
+      broadcast(a); return;
+    }
+    case 'rsvp': {
+      const a = announcements.find(x => x.id === m.annId);
+      if (a) a.answers[m.memberId] = String(m.answer || '').slice(0, 40);
+      broadcast({ t: 'rsvp', annId: m.annId, memberId: m.memberId, answer: m.answer });
+      return;
+    }
+    case 'dismissAnnounce': broadcast({ t: 'dismissAnnounce', annId: m.annId }); return;
+    case 'spin': {
+      const options = (m.options || []).map(String).filter(Boolean).slice(0, 16);
+      if (options.length < 2) return;
+      broadcast({ t: 'spin', id: store.uid(), title: String(m.title || 'Ruleta').slice(0, 60), options, result: Math.floor(Math.random() * options.length), from: m.from || '' });
+      return;
+    }
+    case 'timerAdd': {
+      const secs = Math.max(5, Math.min(24 * 3600, +m.seconds || 0));
+      st.timers.push({ id: store.uid(), label: String(m.label || 'Temporizador').slice(0, 40), emoji: m.emoji || '⏲️', endsAt: Date.now() + secs * 1000, duration: secs, by: m.by || '' });
+      store.save(); broadcastCol('timers'); return;
+    }
+    case 'boardClear': st.board.strokes = []; pendingStrokes.clear(); store.save(); broadcastCol('board'); return;
+    case 'boardUndo': {
+      for (let i = st.board.strokes.length - 1; i >= 0; i--) {
+        if (!m.member || st.board.strokes[i].member === m.member) { st.board.strokes.splice(i, 1); break; }
+      }
+      store.save(); broadcastCol('board'); return;
+    }
+    case 'boardSave': {
+      if (!st.board.strokes.length) return;
+      st.boards.push({ id: store.uid(), name: String(m.name || 'Pizarra').slice(0, 60), strokes: st.board.strokes, bg: st.board.bg, by: m.by || '', created: Date.now() });
+      if (st.boards.length > 60) st.boards.shift();
+      store.save(); broadcastCol('boards');
+      reply({ t: 'toast', text: 'Pizarra guardada en la galería 🖼️' }); return;
+    }
+    case 'boardLoad': {
+      const b = st.boards.find(x => x.id === m.id);
+      if (!b) return;
+      st.board.strokes = JSON.parse(JSON.stringify(b.strokes)); st.board.bg = b.bg || 'glass';
+      store.save(); broadcastCol('board'); return;
+    }
+    case 'mood': {
+      const d = store.today();
+      st.moods[d] = st.moods[d] || {};
+      st.moods[d][m.memberId] = String(m.mood || '').slice(0, 8);
+      // Solo guardamos 60 días de historial de ánimo
+      const keys = Object.keys(st.moods).sort();
+      while (keys.length > 60) delete st.moods[keys.shift()];
+      store.save(); broadcastCol('moods'); return;
+    }
+    case 'routineStep': {
+      const r = st.routines.find(x => x.id === m.id);
+      if (!r) return;
+      const d = store.today();
+      r.progress = r.progress && r.progress[d] ? { [d]: r.progress[d] } : { [d]: {} };
+      if (m.done) r.progress[d][m.stepId] = true; else delete r.progress[d][m.stepId];
+      if (m.done && r.steps.length && r.steps.every(s => r.progress[d][s.id]) && r.memberId) {
+        addPoints(r.memberId, 10, 'Rutina completa: ' + r.name);
+        broadcast({ t: 'confetti', memberId: r.memberId, text: `¡${r.name} completada! +10 ⭐` });
+        broadcastCol('pointsLog');
+      }
+      store.save(); broadcastCol('routines'); return;
+    }
+    case 'react': {
+      const n = st.notes.find(x => x.id === m.id);
+      if (!n) return;
+      n.reactions = n.reactions || {};
+      n.reactions[m.emoji] = (n.reactions[m.emoji] || 0) + 1;
+      store.save(); broadcastCol('notes'); return;
+    }
+    case 'photoDelete': {
+      const i = st.photos.findIndex(x => x.id === m.id);
+      if (i < 0) return;
+      const [ph] = st.photos.splice(i, 1);
+      fs.unlink(path.join(store.PHOTO_DIR, path.basename(ph.file)), () => {});
+      store.save(); broadcastCol('photos'); return;
+    }
+    case 'icsRefresh': refreshIcs().then(() => reply({ t: 'toast', text: 'Calendarios externos actualizados 🔄' })); return;
+    case 'weatherRefresh': refreshWeather(); return;
+    case 'revokeTokens': store.secrets.tokens = {}; store.saveNow(); reply({ t: 'toast', text: 'Todos los móviles tendrán que volver a emparejarse' }); return;
+  }
+}
+
+// ---------------------------------------------------------------- tareas periódicas
+let lastDay = store.today();
+setInterval(() => {
+  const st = S();
+  // Limpieza de temporizadores caducados
+  const before = st.timers.length;
+  st.timers = st.timers.filter(t => t.endsAt > Date.now() - 10 * 60e3);
+  if (st.timers.length !== before) { store.save(); broadcastCol('timers'); }
+  // Cambio de día: se abren cápsulas del tiempo y se reinician tareas diarias
+  const d = store.today();
+  if (d !== lastDay) {
+    lastDay = d;
+    broadcastCol('capsules'); broadcastCol('chores'); broadcastCol('routines');
+    broadcast({ t: 'newday', date: d });
+  }
+}, 20000);
+
+setInterval(refreshWeather, 15 * 60e3);
+setInterval(refreshIcs, 30 * 60e3);
+
+process.on('SIGINT', () => { store.saveNow(); process.exit(0); });
+process.on('SIGTERM', () => { store.saveNow(); process.exit(0); });
+
+server.listen(PORT, () => {
+  console.log(`\n✨ Calendario familiar en marcha`);
+  console.log(`   Pantalla: http://localhost:${PORT}/display/`);
+  console.log(`   Mando:    ${remoteUrl()}   (PIN: ${S().settings.pin})\n`);
+  refreshWeather();
+  if ((S().settings.icsFeeds || []).length) refreshIcs();
+});

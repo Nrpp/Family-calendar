@@ -1,0 +1,775 @@
+/* Mando a distancia: controla la pantalla y gestiona todo desde el móvil. */
+(function () {
+  const { html, raw, $, $$, ymd, hm, parseLocal, addDays, startOfDay, sameDay, daysBetween, startOfWeek, fmt, cap,
+    DAYS_SHORT, relDay, ago, mmss, occurrences, allEvents, eventTitle, wIcon, toast } = FC;
+
+  const S = () => FC.state;
+  const safeColor = c => /^#[0-9a-f]{3,8}$/i.test(c || '') ? c : '#7ee0ff';
+  const mem = id => FC.member(id);
+  const avatar = (m, cls = '') => m ? html`<span class="avatar ${cls}" style="--c:${safeColor(m.color)}">${m.emoji || m.name[0]}</span>` : '';
+  const evColor = ev => safeColor(ev.color || (mem((ev.memberIds || [])[0]) || {}).color || (ev.external ? '#c9a7ff' : '#7ee0ff'));
+  let me = localStorage.getItem('fc_me') || '';
+  const meM = () => mem(me);
+
+  const TABS = [
+    { id: 'mando', icon: '🎮', label: 'Mando' },
+    { id: 'agenda', icon: '📅', label: 'Agenda' },
+    { id: 'pizarra', icon: '🎨', label: 'Pizarra' },
+    { id: 'notas', icon: '📝', label: 'Notas' },
+    { id: 'hogar', icon: '🛒', label: 'Hogar' },
+    { id: 'familia', icon: '💞', label: 'Familia' },
+    { id: 'mas', icon: '✨', label: 'Más' }
+  ];
+  let tab = localStorage.getItem('fc_tab') || 'mando';
+  let sub = { hogar: 'compra', mas: '' };
+
+  // ------------------------------------------------------------------ entrada con PIN
+  const gate = $('#gate');
+  async function authFlow() {
+    const qs = new URLSearchParams(location.search);
+    if (qs.get('pin')) {
+      await login(qs.get('pin'));
+      history.replaceState(null, '', location.pathname);
+    }
+    const r = await fetch('/api/session', { headers: FC.token ? { Authorization: 'Bearer ' + FC.token } : {} }).then(r => r.json()).catch(() => ({ ok: false }));
+    if (r.ok) return start();
+    showPin();
+  }
+  async function login(pin) {
+    const r = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pin }) });
+    if (!r.ok) return false;
+    const { token } = await r.json();
+    FC.token = token; localStorage.setItem('fc_token', token);
+    return true;
+  }
+  function showPin() {
+    let pin = '';
+    gate.classList.remove('hidden');
+    const draw = () => {
+      gate.innerHTML = html`<div class="gate-card glass"><div class="big-emoji">🏡</div><h2>Mando familiar</h2>
+        <p class="muted" style="margin:0">Escribe el PIN que aparece en la pantalla del calendario (Más → Conecta tu móvil).</p>
+        <div class="pin-dots">${[0, 1, 2, 3].map(i => html`<i class="${i < pin.length ? 'on' : ''}"></i>`)}</div>
+        <div class="keypad">${[1, 2, 3, 4, 5, 6, 7, 8, 9, '⌫', 0, '✓'].map(k => html`<button class="glass press" data-k="${k}">${k}</button>`)}</div></div>`.s;
+    };
+    draw();
+    const fail = () => { $('.gate-card').classList.add('shake'); pin = ''; setTimeout(draw, 450); };
+    gate.onclick = async e => {
+      const b = e.target.closest('[data-k]'); if (!b) return;
+      const k = b.dataset.k;
+      if (k === '✓') { if (pin.length < 4 || !(await login(pin))) return fail(); return start(); }
+      if (k === '⌫') pin = pin.slice(0, -1); else if (pin.length < 8) pin += k;
+      draw();
+      // Se prueba automáticamente a partir de 4 cifras (los PIN pueden tener de 4 a 8)
+      if (pin.length >= 4) {
+        const tried = pin;
+        if (await login(tried)) return start();
+        if (tried.length === 8) fail();
+      }
+    };
+  }
+
+  // ------------------------------------------------------------------ app
+  let started = false;
+  function start() {
+    if (started) return; started = true;
+    gate.classList.add('hidden');
+    $('#app').classList.remove('hidden');
+    Glass.setQuality('auto');
+    Glass.setWallpaper('aurora');
+    FC.connect('remote');
+  }
+
+  function renderTabs() {
+    $('#tabs').innerHTML = html`${TABS.map(t => html`<button class="${t.id === tab ? 'on' : ''}" data-tab="${t.id}"><i>${t.icon}</i>${t.label}</button>`)}`.s;
+  }
+  function renderTop() {
+    const st = S();
+    $('#fam-name').textContent = st ? st.settings.familyName : '';
+    const t = TABS.find(x => x.id === tab);
+    $('#title').textContent = tab === 'mas' && sub.mas ? MAS.find(x => x.id === sub.mas)?.label || t.label : t.label;
+    const m = meM();
+    $('#me-btn').innerHTML = m ? avatar(m).s : '<span class="avatar">👤</span>';
+    $('#conn').className = 'conn' + (FC.connected ? '' : ' off');
+  }
+
+  let raf = 0;
+  function schedule(force) {
+    if (raf) return;
+    raf = requestAnimationFrame(() => {
+      raf = 0;
+      const a = document.activeElement;
+      if (!force && a && $('#page').contains(a) && /INPUT|TEXTAREA|SELECT/.test(a.tagName)) { pendingRender = true; return; }
+      render();
+    });
+  }
+  let pendingRender = false;
+  document.addEventListener('focusout', () => setTimeout(() => { if (pendingRender) { pendingRender = false; schedule(); } }, 50));
+
+  function render() {
+    if (!S()) return;
+    renderTop(); renderTabs();
+    if (!me || !meM()) return whoAmI();
+    const page = $('#page');
+    if (tab === 'pizarra') return mountBoard(page);
+    unmountBoard();
+    const keep = page.scrollTop;
+    const fn = PAGES[tab] || PAGES.mando;
+    page.innerHTML = fn().s;
+    page.scrollTop = keep;
+  }
+
+  function whoAmI() {
+    const st = S();
+    $('#page').innerHTML = html`<section class="sec glass"><h2>¿Quién eres? 👋</h2><p class="muted" style="margin:0">Así sabremos quién escribe notas, vota o hace tareas.</p>
+      <div class="who-grid">${(st.members || []).map(m => html`<button class="glass press" data-me="${m.id}">${avatar(m, 'lg')}${m.name}</button>`)}
+      <button class="glass press" data-act="member-new"><span class="avatar lg" style="--c:#555">＋</span>Añadir</button></div></section>`.s;
+  }
+
+  // ------------------------------------------------------------------ páginas
+  const sendNav = (m) => FC.send(Object.assign({ t: 'nav' }, m));
+  const ANN = [['🍽️', '¡A comer!'], ['🍲', '¡A cenar!'], ['🚗', '¡Nos vamos!'], ['😴', '¡A dormir!'], ['🧸', '¡A recoger!'], ['🛁', '¡Al baño!'], ['📚', '¡Deberes!'], ['💞', '¡Reunión familiar!']];
+
+  const PAGES = {
+    mando() {
+      const st = S();
+      const views = [['home', '🏠', 'Inicio'], ['calendar', '📅', 'Calendario'], ['board', '🎨', 'Pizarra'], ['notes', '📝', 'Notas'], ['house', '🛒', 'Hogar'], ['family', '💞', 'Familia'], ['photos', '🖼️', 'Fotos'], ['extras', '✨', 'Más']];
+      const myStatus = (st.statuses || {})[me] || {};
+      const myMood = ((st.moods || {})[ymd(new Date())] || {})[me];
+      return html`
+      <section class="sec glass"><header><h2>📺 Pantalla</h2></header>
+        <div class="grid4">${views.map(([v, i, l]) => html`<button class="tile glass press" data-nav="${v}"><i>${i}</i>${l}</button>`)}</div>
+        <div class="dpad"><button class="btn glass press" data-cal="-1">‹ Anterior</button><button class="btn glass press" data-cal="0">Hoy</button><button class="btn glass press" data-cal="1">Siguiente ›</button></div>
+        <div class="grid3"><button class="btn glass press sm" data-calmode="month">Mes</button><button class="btn glass press sm" data-calmode="week">Semana</button><button class="btn glass press sm" data-calmode="agenda">Agenda</button></div>
+        <div class="grid4"><button class="tile glass press" data-screen="saver"><i>🖼️</i>Fotos</button><button class="tile glass press" data-screen="night"><i>🌙</i>Noche</button>
+          <button class="tile glass press" data-screen="wake"><i>☀️</i>Despertar</button><button class="tile glass press" data-screen="dismiss"><i>✖️</i>Cerrar avisos</button></div>
+      </section>
+      <section class="sec glass"><header><h2>📣 Llamar a todos</h2></header>
+        <div class="grid4">${ANN.map(([e, t]) => html`<button class="tile glass press" data-ann="${e}|${t}"><i>${e}</i>${t.replace(/[¡!]/g, '')}</button>`)}</div>
+        <button class="btn glass press block" data-act="announce-custom">✍️ Mensaje personalizado</button>
+      </section>
+      <section class="sec glass"><header><h2>⏲️ Temporizador</h2></header>
+        <div class="grid4">${[1, 3, 5, 10, 15, 20, 30, 45].map(n => html`<button class="btn glass press" data-timer="${n}">${n} min</button>`)}</div>
+        <button class="btn glass press block" data-act="timer-custom">Personalizado…</button>
+        ${(st.timers || []).filter(t => t.endsAt > FC.now()).map(t => html`<div class="item"><span>${t.emoji || '⏲️'}</span><span class="grow t">${t.label}</span><b data-countdown="${t.endsAt}">${mmss((t.endsAt - FC.now()) / 1000)}</b><div class="acts"><button data-del="timers|${t.id}">✕</button></div></div>`)}
+      </section>
+      <section class="sec glass"><header><h2>🙋 Yo ahora</h2></header>
+        <div class="tag">Mi estado</div>
+        <div class="mchips">${FC.STATUSES.map(s => html`<label class="mchip" style="--c:${s.color}"><input type="radio" name="mystatus" value="${s.id}" ${myStatus.status === s.id ? 'checked' : ''} data-status="${s.id}"><span>${s.emoji} ${s.label}</span></label>`)}</div>
+        <div class="tag">¿Cómo me siento hoy?</div>
+        <div class="emojis">${FC.MOODS.map(e => html`<button class="${myMood === e ? 'on' : ''}" data-mood="${e}">${e}</button>`)}</div>
+      </section>
+      <section class="sec glass"><header><h2>🎡 Ruleta</h2></header><p class="muted" style="margin:0">¿Quién friega? ¿Qué peli vemos? Que decida la suerte en la pantalla.</p>
+        <div class="grid2"><button class="btn glass press" data-act="spin-members">👨‍👩‍👧 Entre la familia</button><button class="btn glass press" data-act="spin-custom">✏️ Opciones propias</button></div></section>`;
+    },
+
+    agenda() {
+      const st = S(), now = new Date(), from = startOfDay(now);
+      const occ = occurrences(allEvents(st), from, addDays(from, 45));
+      let last = '';
+      return html`<button class="btn glass press primary block" data-act="event-new">＋ Nuevo evento</button>
+      <section class="sec glass">${occ.length ? occ.map(o => {
+        const k = ymd(o.start < from ? from : o.start);
+        const head = k !== last ? html`<div class="row" style="margin-top:.4rem"><div class="tag grow">${relDay(parseLocal(k), now)} · ${fmt(parseLocal(k), { day: 'numeric', month: 'short' })}</div><button class="btn sm glass press" data-showday="${k}">📺</button></div>` : '';
+        last = k;
+        const who = (o.ev.memberIds || []).map(mem).filter(Boolean);
+        return html`${head}<div class="item ev-item press" style="--c:${evColor(o.ev)}" data-edit="${o.ev.id}"><span class="when">${o.allDay ? 'Día' : hm(o.start)}</span>
+          <span class="grow"><span class="t">${o.ev.emoji || ''} ${eventTitle(o)}</span>${o.ev.location ? html`<br><small>📍 ${o.ev.location}</small>` : ''}${o.ev.external ? html`<br><small>📥 ${o.ev.external}</small>` : ''}</span>
+          <span class="row" style="gap:0">${who.map(m => avatar(m, 'sm'))}</span></div>`;
+      }) : html`<div class="empty">No hay eventos en las próximas semanas</div>`}</section>`;
+    },
+
+    notas() {
+      const st = S();
+      const notes = (st.notes || []).slice().sort((a, b) => (b.pinned - a.pinned) || (b.created - a.created));
+      return html`<div class="grid2"><button class="btn glass press primary" data-act="note-new">✍️ Escribir nota</button><button class="btn glass press primary" data-act="note-draw">🖌️ Nota a mano</button></div>
+      ${notes.map(n => { const a = mem(n.author), to = mem(n.to);
+        return html`<section class="sec glass" style="box-shadow: inset 4px 0 0 ${FC.NOTE_COLORS[n.color] || '#ffe066'}">
+          <div class="row">${avatar(a, 'sm')}<small class="muted grow">${a ? a.name : ''}${to ? ' → ' + to.name : ''} · ${ago(n.created)}</small>
+            <div class="acts row" style="gap:.3rem"><button class="btn icon sm glass press" data-pin="${n.id}">${n.pinned ? '📌' : '📍'}</button><button class="btn icon sm glass press" data-react="${n.id}">❤️</button><button class="btn icon sm glass press" data-del="notes|${n.id}">🗑️</button></div></div>
+          ${n.text ? html`<div style="white-space:pre-wrap;font-size:1.05rem">${n.text}</div>` : ''}
+          ${n.img && /^data:image\//.test(n.img) ? html`<img src="${n.img}" style="max-width:100%;border-radius:1rem">` : ''}
+          ${Object.keys(n.reactions || {}).length ? html`<small>${Object.entries(n.reactions).map(([e, c]) => `${e} ${c}  `)}</small>` : ''}</section>`; })}
+      ${notes.length ? '' : html`<div class="empty glass sec">Todavía no hay notas</div>`}`;
+    },
+
+    hogar() {
+      const st = S();
+      const s = sub.hogar;
+      const seg = html`<div class="seg" style="align-self:center">${[['compra', '🛒 Compra'], ['tareas', '🧹 Tareas'], ['menu', '🍽️ Menú'], ['premios', '⭐ Premios']].map(([k, l]) => html`<button class="${s === k ? 'on' : ''}" data-sub="hogar|${k}">${l}</button>`)}</div>`;
+      if (s === 'compra') {
+        const items = (st.shopping || []).slice().sort((a, b) => a.done - b.done || (a.cat || '').localeCompare(b.cat || ''));
+        const cats = ['frutas y verduras', 'carne y pescado', 'lácteos', 'panadería', 'despensa', 'congelados', 'bebidas', 'limpieza', 'higiene', 'otros'];
+        return html`${seg}<section class="sec glass"><form class="quick-add" data-form="shop"><input name="text" type="text" placeholder="Añadir… (ej: 2 tomates)" autocomplete="off" enterkeyhint="done"><button class="btn glass press primary">＋</button></form>
+          <select name="cat" id="shop-cat">${cats.map(c => html`<option ${c === (localStorage.getItem('fc_cat') || 'otros') ? 'selected' : ''}>${c}</option>`)}</select>
+          ${items.map(it => html`<div class="item press" data-shop="${it.id}"><span class="check ${it.done ? 'on' : ''}"></span><span class="grow"><span class="t ${it.done ? 'done-text' : ''}">${it.qty ? it.qty + ' × ' : ''}${it.text}</span><br><small>${it.cat || ''}</small></span><div class="acts"><button data-del="shopping|${it.id}">✕</button></div></div>`)}
+          ${items.some(i => i.done) ? html`<button class="btn glass press" data-act="shop-clear">🧹 Quitar los tachados</button>` : ''}</section>`;
+      }
+      if (s === 'tareas') {
+        return html`${seg}<button class="btn glass press primary block" data-act="chore-new">＋ Nueva tarea</button><section class="sec glass">
+          ${(st.chores || []).map(c => { const done = FC.choreDone(c), who = mem(done ? c.doneBy : c.memberId);
+            return html`<div class="item"><button class="check ${done ? 'on' : ''}" style="border:0;background:transparent" data-chore="${c.id}"></button><span>${c.emoji || '✅'}</span>
+              <span class="grow"><span class="t ${done ? 'done-text' : ''}">${c.title}</span><br><small>${who ? who.name : 'Cualquiera'} · +${c.points} ⭐ · ${c.freq === 'weekly' ? 'semanal' : c.freq === 'once' ? 'una vez' : 'diaria'}</small></span>
+              <div class="acts"><button data-editchore="${c.id}">✎</button><button data-del="chores|${c.id}">✕</button></div></div>`; })}
+          ${(st.chores || []).length ? '' : html`<div class="empty">Sin tareas</div>`}</section>`;
+      }
+      if (s === 'menu') {
+        const ws = startOfWeek(new Date(), st.settings.weekStart ?? 1);
+        const meal = (d, slot) => ((st.meals || []).find(m => m.date === d && m.slot === slot) || {}).text || '';
+        const weeks = [0, 7];
+        return html`${seg}${weeks.map(off => html`<section class="sec glass"><header><h2>${off ? 'Semana que viene' : 'Esta semana'}</h2></header>
+          <div class="meal-grid"><span></span><span class="tag">Comida</span><span class="tag">Cena</span>
+          ${Array.from({ length: 7 }, (_, i) => { const d = addDays(ws, i + off), k = ymd(d);
+            return html`<span class="d ${sameDay(d, new Date()) ? 'today' : ''}">${cap(DAYS_SHORT[d.getDay()])} ${d.getDate()}</span>
+              <input type="text" value="${meal(k, 'comida')}" data-meal="${k}|comida" placeholder="—"><input type="text" value="${meal(k, 'cena')}" data-meal="${k}|cena" placeholder="—">`; })}
+          </div></section>`)}
+          <button class="btn glass press block" data-act="meal-shop">🛒 Pasar ingredientes de hoy a la compra</button>`;
+      }
+      // premios
+      return html`${seg}<section class="sec glass"><header><h2>⭐ Estrellas</h2></header>
+        ${(st.members || []).map(m => html`<div class="item">${avatar(m, 'sm')}<span class="grow t">${m.name}</span><b>⭐ ${FC.points(st, m.id)}</b><small>🔥${FC.streak(st, m.id)}</small><div class="acts"><button data-give="${m.id}">＋</button></div></div>`)}</section>
+        <section class="sec glass"><header><h2>🎁 Recompensas</h2><button class="btn sm glass press" data-act="reward-new">＋</button></header>
+        ${(st.rewards || []).map(r => html`<div class="item"><span>${r.emoji || '🎁'}</span><span class="grow"><span class="t">${r.title}</span><br><small>⭐ ${r.cost}</small></span>
+          <button class="btn sm glass press good" data-redeem="${r.id}" ${FC.points(st, me) < r.cost ? 'disabled' : ''}>Canjear</button><div class="acts"><button data-del="rewards|${r.id}">✕</button></div></div>`)}</section>
+        <section class="sec glass"><header><h2>📜 Historial</h2></header>${(st.pointsLog || []).slice(-12).reverse().map(p => { const m = mem(p.memberId);
+          return html`<div class="row"><small class="grow">${m ? m.emoji + ' ' + m.name : ''} · ${p.reason}</small><b style="color:${p.points >= 0 ? 'var(--good)' : 'var(--bad)'}">${p.points > 0 ? '+' : ''}${p.points}</b></div>`; })}</section>`;
+    },
+
+    familia() {
+      const st = S(), t = ymd(new Date());
+      const moods = (st.moods || {})[t] || {};
+      return html`<section class="sec glass"><header><h2>👨‍👩‍👧 Ahora mismo</h2></header>
+        ${(st.members || []).map(m => { const s = (st.statuses || {})[m.id]; const def = s && FC.STATUSES.find(x => x.id === s.status);
+          return html`<div class="item">${avatar(m)}<span class="grow"><span class="t">${m.name}</span> ${moods[m.id] || ''}<br><small>${def ? def.emoji + ' ' + (s.text || def.label) + ' · ' + ago(s.ts) : 'Sin estado'}</small></span></div>`; })}
+        <button class="btn glass press" data-act="status-text">💬 Estado con mensaje</button></section>
+      <section class="sec glass"><header><h2>📋 Rutinas</h2><button class="btn sm glass press" data-act="routine-new">＋</button></header>
+        ${(st.routines || []).map(r => { const p = (r.progress || {})[t] || {}; const m = mem(r.memberId); const done = r.steps.filter(x => p[x.id]).length;
+          return html`<div class="col"><div class="row"><b class="grow">${r.emoji || '📋'} ${r.name} ${m ? '· ' + m.name : ''}</b><small class="muted">${done}/${r.steps.length}</small><button class="btn icon sm glass press" data-editroutine="${r.id}">✎</button></div>
+            <div class="progress"><i style="width:${r.steps.length ? done / r.steps.length * 100 : 0}%"></i></div>
+            ${r.steps.map(x => html`<div class="item press" data-step="${r.id}|${x.id}"><span class="check ${p[x.id] ? 'on' : ''}"></span><span>${x.emoji || '•'}</span><span class="grow ${p[x.id] ? 'done-text' : ''}">${x.text}</span></div>`)}</div>`; })}
+        ${(st.routines || []).length ? '' : html`<div class="empty">Crea rutinas para los peques: mañana, noche, deberes…</div>`}</section>
+      <section class="sec glass"><header><h2>🫙 Tarro de gratitud</h2></header>
+        <form class="quick-add" data-form="grat"><input name="text" type="text" placeholder="Hoy agradezco…" autocomplete="off"><button class="btn glass press primary">💛</button></form>
+        ${(st.gratitude || []).slice(-15).reverse().map(g => { const a = mem(g.author); return html`<div class="item"><span>💛</span><span class="grow">${g.text}<br><small>${a ? a.name : ''} · ${ago(g.created)}</small></span><div class="acts"><button data-del="gratitude|${g.id}">✕</button></div></div>`; })}</section>`;
+    },
+
+    mas() {
+      if (sub.mas) return html`<button class="btn glass press sm" style="align-self:flex-start" data-sub="mas|">‹ Volver</button>${(MASP[sub.mas] || (() => ''))()}`;
+      return html`<div class="grid2">${MAS.map(x => html`<button class="tile glass press" data-sub="mas|${x.id}"><i>${x.icon}</i>${x.label}</button>`)}</div>
+        <section class="sec glass"><div class="muted">💬 ${FC.questionOfDay()}</div></section>`;
+    }
+  };
+
+  const MAS = [
+    { id: 'fotos', icon: '🖼️', label: 'Fotos' }, { id: 'votos', icon: '🗳️', label: 'Votaciones' },
+    { id: 'cuentas', icon: '⏳', label: 'Cuentas atrás' }, { id: 'capsula', icon: '💌', label: 'Cápsula del tiempo' },
+    { id: 'pizarras', icon: '🖼️', label: 'Pizarras guardadas' }, { id: 'ajustes', icon: '⚙️', label: 'Ajustes' }
+  ];
+  const MASP = {
+    fotos() {
+      const ph = (S().photos || []).slice().reverse();
+      return html`<section class="sec glass"><header><h2>Subir fotos</h2></header><p class="muted" style="margin:0">Salen en el álbum y en el salvapantallas de la pantalla.</p>
+        <label class="btn glass press primary block">📷 Elegir fotos<input type="file" accept="image/*" multiple hidden data-upload="1"></label></section>
+        <div class="thumbs">${ph.map(p => html`<div class="ph"><img loading="lazy" src="/photos/${p.file}" alt=""><button data-delphoto="${p.id}">✕</button></div>`)}</div>`;
+    },
+    votos() {
+      const st = S();
+      return html`<button class="btn glass press primary block" data-act="poll-new">＋ Nueva votación</button>
+        ${(st.polls || []).slice().reverse().map(p => { const votes = Object.entries(p.votes || {}); const total = votes.length || 1;
+          return html`<section class="sec glass"><header><h2>${p.question}</h2>${p.closed ? html`<span class="chip">Cerrada</span>` : ''}</header>
+            ${p.options.map(o => { const n = votes.filter(v => v[1] === o.id).length;
+              return html`<button class="poll-bar ${(p.votes || {})[me] === o.id ? 'mine' : ''}" data-vote="${p.id}|${o.id}" ${p.closed ? 'disabled' : ''}><i style="width:${(n / total * 100).toFixed(0)}%"></i><span>${o.text}</span><b>${n}</b></button>`; })}
+            <div class="row"><button class="btn sm glass press" data-closepoll="${p.id}">${p.closed ? 'Reabrir' : 'Cerrar'}</button><button class="btn sm glass press" data-nav="extras">📺 Ver</button><span class="grow"></span><button class="btn sm glass press danger" data-del="polls|${p.id}">Borrar</button></div></section>`; })}`;
+    },
+    cuentas() {
+      const st = S(), now = new Date();
+      return html`<section class="sec glass"><form class="col" data-form="countdown">
+          <input name="title" type="text" placeholder="¿Qué esperamos? (ej: Vacaciones)" required><div class="grid2"><input name="date" type="date" required><input name="emoji" type="text" placeholder="Emoji 🏖️" maxlength="4"></div>
+          <button class="btn glass press primary">＋ Añadir cuenta atrás</button></form></section>
+        <section class="sec glass">${(st.countdowns || []).slice().sort((a, b) => a.date < b.date ? -1 : 1).map(c => { const n = daysBetween(now, parseLocal(c.date));
+          return html`<div class="item"><span class="big-emoji" style="font-size:1.6rem">${c.emoji || '🎉'}</span><span class="grow"><span class="t">${c.title}</span><br><small>${n > 0 ? `Faltan ${n} días` : n === 0 ? '¡Es hoy!' : 'Ya pasó'}</small></span><div class="acts"><button data-del="countdowns|${c.id}">✕</button></div></div>`; })}</section>`;
+    },
+    capsula() {
+      const st = S();
+      return html`<section class="sec glass"><header><h2>💌 Mensaje al futuro</h2></header><p class="muted" style="margin:0">Queda sellado en el servidor: nadie puede leerlo hasta la fecha elegida.</p>
+        <form class="col" data-form="capsule"><textarea name="message" placeholder="Querida familia del futuro…" required></textarea>
+          <label class="field">Se abrirá el día<input name="openDate" type="date" required value="${ymd(addDays(new Date(), 365))}"></label>
+          <button class="btn glass press primary">🔒 Sellar cápsula</button></form></section>
+        <section class="sec glass">${(st.capsules || []).map(c => { const a = mem(c.author);
+          return html`<div class="item"><span class="big-emoji" style="font-size:1.6rem">${c.locked ? '🔒' : '💌'}</span><span class="grow">${c.locked ? html`<span class="t">Sellada hasta el ${fmt(parseLocal(c.openDate), { day: 'numeric', month: 'long', year: 'numeric' })}</span>` : html`<span class="t">${c.message}</span>`}<br><small>${a ? 'De ' + a.name : ''}</small></span></div>`; })}
+          ${(st.capsules || []).length ? '' : html`<div class="empty">Aún no hay cápsulas</div>`}</section>`;
+    },
+    pizarras() {
+      const st = S();
+      return html`<section class="sec glass">${(st.boards || []).slice().reverse().map(b => html`<div class="item"><img src="${thumb(b)}" style="width:7rem;border-radius:.6rem;background:rgba(0,0,0,.3)"><span class="grow"><span class="t">${b.name}</span><br><small>${ago(b.created)}</small></span>
+        <div class="acts"><button data-bload="${b.id}" title="Cargar en la pizarra">↺</button><button data-del="boards|${b.id}">✕</button></div></div>`)}
+        ${(st.boards || []).length ? '' : html`<div class="empty">Guarda dibujos desde la pizarra con 💾</div>`}</section>`;
+    },
+    ajustes() {
+      const st = S(), s = st.settings;
+      const themes = [['auto', '🪄 Automático'], ['aurora', '🌌 Aurora'], ['atardecer', '🌅 Atardecer'], ['oceano', '🌊 Océano'], ['bosque', '🌲 Bosque'], ['noche', '🌙 Noche'], ['navidad', '🎄 Navidad'], ['caramelo', '🍬 Caramelo'], ['photo', '🖼️ Foto familiar']];
+      return html`<section class="sec glass"><header><h2>🏡 Familia</h2></header>
+          <label class="field">Nombre de la familia<input type="text" value="${s.familyName}" data-set="familyName"></label>
+          ${(st.members || []).map(m => html`<div class="item">${avatar(m)}<span class="grow"><span class="t">${m.name}</span><br><small>${m.birthday ? '🎂 ' + fmt(parseLocal(m.birthday), { day: 'numeric', month: 'long' }) : 'Sin cumpleaños'}</small></span><div class="acts"><button data-editmember="${m.id}">✎</button></div></div>`)}
+          <button class="btn glass press" data-act="member-new">＋ Añadir persona</button></section>
+        <section class="sec glass"><header><h2>🎨 Aspecto</h2></header>
+          <label class="field">Fondo<select data-set="theme">${themes.map(([k, l]) => html`<option value="${k}" ${s.theme === k ? 'selected' : ''}>${l}</option>`)}</select></label>
+          <label class="field">Calidad del vidrio en la pantalla<select data-set="quality">${[['auto', 'Automática'], ['lite', 'Ligera (Raspberry Pi 3)'], ['balanced', 'Equilibrada (desenfoque real)'], ['ultra', 'Ultra (refracción líquida)']].map(([k, l]) => html`<option value="${k}" ${s.quality === k ? 'selected' : ''}>${l}</option>`)}</select></label>
+          <label class="field">Calidad en este móvil<select data-localq="1">${[['auto', 'Automática'], ['lite', 'Ligera'], ['balanced', 'Equilibrada'], ['ultra', 'Ultra']].map(([k, l]) => html`<option value="${k}" ${(localStorage.getItem('fc_q') || 'auto') === k ? 'selected' : ''}>${l}</option>`)}</select></label>
+          <div class="row"><span class="grow">Sonidos</span><label class="switch"><input type="checkbox" ${s.sound !== false ? 'checked' : ''} data-setbool="sound"><span></span></label></div>
+          <div class="row"><span class="grow">Volver a Inicio tras 3 min sin uso</span><label class="switch"><input type="checkbox" ${s.rotateHome ? 'checked' : ''} data-setbool="rotateHome"><span></span></label></div>
+          <label class="field">La semana empieza en<select data-set="weekStart" data-num="1"><option value="1" ${s.weekStart === 1 ? 'selected' : ''}>Lunes</option><option value="0" ${s.weekStart === 0 ? 'selected' : ''}>Domingo</option></select></label></section>
+        <section class="sec glass"><header><h2>🌙 Pantalla</h2></header>
+          <div class="row"><span class="grow">Modo noche automático</span><label class="switch"><input type="checkbox" ${s.nightMode ? 'checked' : ''} data-setbool="nightMode"><span></span></label></div>
+          <div class="grid2"><label class="field">Desde<input type="time" value="${s.nightStart}" data-set="nightStart"></label><label class="field">Hasta<input type="time" value="${s.nightEnd}" data-set="nightEnd"></label></div>
+          <label class="field">Salvapantallas de fotos tras (minutos, 0 = nunca)<input type="number" min="0" max="240" value="${s.screensaverMin}" data-set="screensaverMin" data-num="1"></label>
+          <button class="btn glass press" data-screen="reload">🔄 Recargar la pantalla</button></section>
+        <section class="sec glass"><header><h2>📍 Ubicación del tiempo</h2></header><div class="muted">Ahora: ${s.location?.name || '—'}</div>
+          <form class="quick-add" data-form="geo"><input name="q" type="search" placeholder="Busca tu ciudad"><button class="btn glass press">🔎</button></form><div id="geo-res" class="col"></div></section>
+        <section class="sec glass"><header><h2>📥 Calendarios externos (ICS)</h2></header>
+          <p class="muted" style="margin:0">Google Calendar: Configuración → tu calendario → «Dirección secreta en formato iCal». También iCloud y Outlook.</p>
+          ${(s.icsFeeds || []).map(f => html`<div class="item"><span class="grow"><span class="t">${f.name}</span><br><small class="ellipsis" style="display:block;max-width:14rem">${f.url}</small></span><div class="acts"><button data-delfeed="${f.id}">✕</button></div></div>`)}
+          <form class="col" data-form="feed"><input name="name" type="text" placeholder="Nombre (ej: Trabajo de Mamá)" required><input name="url" type="url" placeholder="https://… .ics" required>
+            <select name="memberId"><option value="">Sin persona</option>${(st.members || []).map(m => html`<option value="${m.id}">${m.name}</option>`)}</select><button class="btn glass press">＋ Añadir calendario</button></form>
+          <button class="btn glass press" data-act="ics-refresh">🔄 Actualizar ahora</button></section>
+        <section class="sec glass"><header><h2>📶 WiFi de invitados</h2></header>
+          <input type="text" placeholder="Nombre de la red" value="${s.wifi?.ssid || ''}" data-setwifi="ssid"><input type="text" placeholder="Contraseña" value="${s.wifi?.pass || ''}" data-setwifi="pass">
+          <select data-setwifi="enc">${['WPA', 'WEP', 'nopass'].map(k => html`<option ${s.wifi?.enc === k ? 'selected' : ''}>${k}</option>`)}</select></section>
+        <section class="sec glass"><header><h2>🔐 Seguridad</h2></header>
+          <div class="row"><span class="grow">Pedir PIN a los móviles</span><label class="switch"><input type="checkbox" ${s.requirePin ? 'checked' : ''} data-setbool="requirePin"><span></span></label></div>
+          <label class="field">PIN<input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="8" value="${s.pin}" data-set="pin"></label>
+          <button class="btn glass press danger" data-act="revoke">Desconectar todos los móviles</button></section>
+        <section class="sec glass"><header><h2>💾 Copia de seguridad</h2></header>
+          <a class="btn glass press" href="/api/export?token=${encodeURIComponent(FC.token)}" download>⬇️ Descargar copia</a>
+          <label class="btn glass press">⬆️ Restaurar copia<input type="file" accept="application/json" hidden data-import="1"></label></section>`;
+    }
+  };
+
+  const thumbCache = new Map();
+  const thumb = b => { if (!thumbCache.has(b.id)) thumbCache.set(b.id, Board.thumb(b.strokes, 220)); return thumbCache.get(b.id); };
+
+  // ------------------------------------------------------------------ pizarra
+  let board = null;
+  const bstyle = { color: '#ffffff', size: 6, tool: 'pen' };
+  const pending = new Map();
+  let lastCursor = 0;
+  function mountBoard(page) {
+    if (board && page.contains(board.canvas)) { renderBoardTools(); return; }
+    const st = S();
+    page.innerHTML = `<section class="rboard glass"><div class="rboard-host bg-${FC.esc(st.board.bg || 'glass')}"><canvas></canvas></div></section><section class="sec glass" id="btools"></section>`;
+    board = new Board($('canvas', page), {
+      maxDpr: 2,
+      onCursor: p => { const n = Date.now(); if (n - lastCursor > 70) { lastCursor = n; FC.send({ t: 'cursor', member: me, x: p[0], y: p[1] }); } }
+    });
+    board.setStrokes(st.board.strokes);
+    for (const s of pending.values()) board.liveStart(s);
+    board.enableDrawing(() => Object.assign({ member: me }, bstyle), m => FC.send(m));
+    renderBoardTools();
+  }
+  function unmountBoard() { if (board) { board.destroy(); board = null; } }
+  function renderBoardTools() {
+    const host = $('#btools'); if (!host) return;
+    const st = S();
+    host.innerHTML = html`<div class="swrow">${Board.COLORS.map(c => html`<button class="sw ${c === 'rainbow' ? 'rainbow' : ''} ${bstyle.color === c ? 'on' : ''}" style="${c !== 'rainbow' ? 'background:' + c : ''}" data-bcolor="${c}"></button>`)}</div>
+      <div class="row wrap"><div class="seg">${[3, 6, 12, 24].map(s => html`<button class="${bstyle.size === s ? 'on' : ''}" data-bsize="${s}">${s === 3 ? '·' : s === 6 ? '•' : s === 12 ? '●' : '⬤'}</button>`)}</div>
+        <div class="seg">${Board.TOOLS.map(t => html`<button class="${bstyle.tool === t.id ? 'on' : ''}" data-btool="${t.id}">${t.icon}</button>`)}</div></div>
+      <div class="row wrap"><span class="tag">Fondo</span><div class="seg">${[['glass', '🫧'], ['dark', '🌑'], ['white', '⬜'], ['grid', '#️⃣']].map(([k, i]) => html`<button class="${(st.board.bg || 'glass') === k ? 'on' : ''}" data-bbg="${k}">${i}</button>`)}</div></div>
+      <div class="grid4"><button class="btn glass press" data-bact="undo">↶</button><button class="btn glass press" data-bact="save">💾</button><button class="btn glass press" data-nav="board">📺</button><button class="btn glass press danger" data-bact="clear">🗑️</button></div>
+      <small class="faint center">Lo que dibujas aparece al instante en la pantalla. Gira el móvil para tener más espacio.</small>`.s;
+  }
+  FC.on('draw', m => {
+    const st = S(); if (!st) return;
+    if (m.phase === 'start') {
+      const s = { id: m.id, color: m.color, size: m.size, tool: m.tool, member: m.member, pts: (m.pts || []).slice() };
+      pending.set(m.id, s); if (board) board.liveStart(s);
+    } else if (m.phase === 'move') {
+      const s = pending.get(m.id); if (!s) return;
+      if (board && board.live.has(m.id)) board.liveMove(m.id, m.pts || []); else s.pts.push(...(m.pts || []));
+    } else if (m.phase === 'end') {
+      const s = pending.get(m.id); if (!s) return; pending.delete(m.id);
+      if (board && board.live.has(m.id)) board.liveEnd(m.id); else st.board.strokes.push(s);
+    }
+  });
+
+  // ------------------------------------------------------------------ hojas (formularios)
+  function sheet(content, onSubmit, onMount) {
+    const host = document.createElement('div');
+    host.className = 'sheet-scrim';
+    host.innerHTML = `<div class="sheet glass"><div class="grab"></div>${content.s || content}</div>`;
+    $('#sheets').appendChild(host);
+    const close = () => host.remove();
+    host.addEventListener('click', e => { if (e.target === host || e.target.closest('[data-close]')) close(); });
+    const form = $('form', host);
+    if (form && onSubmit) form.addEventListener('submit', e => { e.preventDefault(); if (onSubmit(new FormData(form), form, host) !== false) close(); });
+    onMount && onMount(host, close);
+    const first = $('input[type=text],textarea', host); if (first && !first.value) setTimeout(() => first.focus(), 350);
+    return { host, close };
+  }
+  const memberChips = (name, selected = [], type = 'checkbox') => html`<div class="mchips">${(S().members || []).map(m => html`<label class="mchip" style="--c:${safeColor(m.color)}"><input type="${type}" name="${name}" value="${m.id}" ${selected.includes(m.id) ? 'checked' : ''}><span>${m.emoji} ${m.name}</span></label>`)}</div>`;
+
+  function eventSheet(ev) {
+    const isNew = !ev;
+    const now = new Date(); now.setMinutes(0); now.setHours(now.getHours() + 1);
+    ev = ev || { title: '', start: FC.localStr(now), end: FC.localStr(new Date(+now + 3600e3)), allDay: false, memberIds: [me], location: '', notes: '', repeat: { freq: 'none' }, reminderMin: 10, emoji: '' };
+    const s = parseLocal(ev.start), e = parseLocal(ev.end) || s;
+    const r = ev.repeat || { freq: 'none' };
+    sheet(html`<h2>${isNew ? 'Nuevo evento' : 'Editar evento'}</h2><form class="col">
+      <div class="row"><input name="emoji" type="text" value="${ev.emoji || ''}" placeholder="🙂" maxlength="4" style="width:4rem;text-align:center"><input name="title" type="text" value="${ev.title}" placeholder="Título" required></div>
+      <div class="row"><span class="grow">Todo el día</span><label class="switch"><input type="checkbox" name="allDay" ${ev.allDay ? 'checked' : ''}><span></span></label></div>
+      <div class="grid2"><label class="field">Fecha<input name="date" type="date" value="${ymd(s)}" required></label><label class="field">Hasta el día<input name="endDate" type="date" value="${ymd(e)}"></label></div>
+      <div class="grid2 times"><label class="field">Empieza<input name="time" type="time" value="${hm(s)}"></label><label class="field">Termina<input name="endTime" type="time" value="${hm(e)}"></label></div>
+      <div class="tag">¿Para quién?</div>${memberChips('m', ev.memberIds || [])}
+      <input name="location" type="text" value="${ev.location || ''}" placeholder="📍 Lugar">
+      <div class="grid2"><label class="field">Repetir<select name="freq">${[['none', 'No se repite'], ['daily', 'Cada día'], ['weekly', 'Cada semana'], ['monthly', 'Cada mes'], ['yearly', 'Cada año']].map(([k, l]) => html`<option value="${k}" ${r.freq === k ? 'selected' : ''}>${l}</option>`)}</select></label>
+        <label class="field">Aviso<select name="reminder">${[[-1, 'Sin aviso'], [0, 'Al empezar'], [5, '5 min antes'], [10, '10 min antes'], [15, '15 min antes'], [30, '30 min antes'], [60, '1 hora antes'], [1440, '1 día antes']].map(([k, l]) => html`<option value="${k}" ${(ev.reminderMin ?? 10) === k ? 'selected' : ''}>${l}</option>`)}</select></label></div>
+      <div class="weekly ${r.freq === 'weekly' ? '' : 'hidden'}"><div class="mchips">${[1, 2, 3, 4, 5, 6, 0].map(d => html`<label class="mchip"><input type="checkbox" name="byday" value="${d}" ${(r.byday || [s.getDay()]).includes(d) ? 'checked' : ''}><span>${cap(DAYS_SHORT[d])}</span></label>`)}</div></div>
+      <label class="field repeat-until ${r.freq === 'none' ? 'hidden' : ''}">Repetir hasta (opcional)<input name="until" type="date" value="${r.until || ''}"></label>
+      <textarea name="notes" placeholder="Notas">${ev.notes || ''}</textarea>
+      <button class="btn glass press primary block">${isNew ? 'Crear evento' : 'Guardar'}</button>
+      ${isNew ? '' : html`<button type="button" class="btn glass press danger block" data-delev="1">Eliminar</button>`}
+      <button type="button" class="btn glass press block" data-close>Cancelar</button></form>`,
+    fd => {
+      const allDay = fd.get('allDay') === 'on';
+      const date = fd.get('date');
+      let start = allDay ? date : `${date}T${fd.get('time') || '09:00'}`;
+      let end;
+      if (allDay) end = fd.get('endDate') && fd.get('endDate') >= date ? fd.get('endDate') : date;
+      else {
+        const ed = fd.get('endDate') && fd.get('endDate') >= date ? fd.get('endDate') : date;
+        end = `${ed}T${fd.get('endTime') || fd.get('time')}`;
+        if (end <= start) end = FC.localStr(new Date(+parseLocal(start) + 3600e3));
+      }
+      const freq = fd.get('freq');
+      const repeat = { freq, interval: 1 };
+      if (freq === 'weekly') repeat.byday = fd.getAll('byday').map(Number);
+      if (freq !== 'none' && fd.get('until')) repeat.until = fd.get('until');
+      const item = { title: fd.get('title').trim(), emoji: fd.get('emoji').trim(), start, end, allDay, memberIds: fd.getAll('m'), location: fd.get('location').trim(), notes: fd.get('notes').trim(), repeat, reminderMin: +fd.get('reminder'), by: me };
+      if (isNew) FC.add('events', item); else FC.update('events', ev.id, Object.assign(item, { repeat: null })) && FC.update('events', ev.id, { repeat });
+      toast(isNew ? 'Evento creado 📅' : 'Evento guardado');
+    },
+    (host, close) => {
+      const f = $('form', host);
+      const sync = () => {
+        $('.times', host).classList.toggle('hidden', f.allDay.checked);
+        $('.weekly', host).classList.toggle('hidden', f.freq.value !== 'weekly');
+        $('.repeat-until', host).classList.toggle('hidden', f.freq.value === 'none');
+      };
+      f.addEventListener('change', sync); sync();
+      f.date.addEventListener('change', () => { if (!f.endDate.value || f.endDate.value < f.date.value) f.endDate.value = f.date.value; });
+      const del = $('[data-delev]', host);
+      if (del) del.onclick = () => { if (confirm('¿Eliminar este evento?')) { FC.remove('events', ev.id); close(); } };
+    });
+  }
+
+  function noteSheet(drawing) {
+    const colors = Object.entries(FC.NOTE_COLORS);
+    let ctx = null, dirty = false;
+    sheet(html`<h2>${drawing ? '🖌️ Nota a mano' : '✍️ Nueva nota'}</h2><form class="col">
+      ${drawing ? html`<canvas class="doodle" width="800" height="600"></canvas><div class="row"><button type="button" class="btn sm glass press" data-clear>Borrar</button><span class="grow"></span>
+        ${['#1b1b2b', '#e63946', '#1d6fa3', '#2a9d8f', '#8e44ad'].map((c, i) => html`<button type="button" class="sw ${i ? '' : 'on'}" style="background:${c}" data-ink="${c}"></button>`)}</div>` : ''}
+      <textarea name="text" placeholder="${drawing ? 'Texto (opcional)' : 'Escribe tu mensaje…'}" ${drawing ? '' : 'required'} maxlength="600"></textarea>
+      <div class="tag">Color</div><div class="mchips">${colors.map(([k, c], i) => html`<label class="mchip" style="--c:${c}"><input type="radio" name="color" value="${k}" ${i ? '' : 'checked'}><span style="background:${c}55">●</span></label>`)}</div>
+      <div class="tag">Para</div><div class="mchips"><label class="mchip"><input type="radio" name="to" value="" checked><span>👨‍👩‍👧 Todos</span></label>${(S().members || []).filter(m => m.id !== me).map(m => html`<label class="mchip" style="--c:${safeColor(m.color)}"><input type="radio" name="to" value="${m.id}"><span>${m.emoji} ${m.name}</span></label>`)}</div>
+      ${drawing ? '' : html`<div class="row"><span class="grow">Letra manuscrita</span><label class="switch"><input type="checkbox" name="hand"><span></span></label></div>`}
+      <div class="row"><span class="grow">Fijar arriba 📌</span><label class="switch"><input type="checkbox" name="pinned"><span></span></label></div>
+      <label class="field">Desaparece después del (opcional)<input type="date" name="expires"></label>
+      <button class="btn glass press primary block">Publicar en el muro</button><button type="button" class="btn glass press block" data-close>Cancelar</button></form>`,
+    fd => {
+      const item = { text: (fd.get('text') || '').trim(), color: fd.get('color'), to: fd.get('to') || '', pinned: fd.get('pinned') === 'on', style: fd.get('hand') === 'on' ? 'hand' : '', expires: fd.get('expires') || '', author: me, reactions: {} };
+      if (drawing) {
+        if (!dirty && !item.text) { toast('Dibuja algo primero ✏️'); return false; }
+        if (dirty) item.img = $('.doodle').toDataURL('image/png');
+      }
+      FC.add('notes', item);
+      FC.send({ t: 'nav', view: 'notes' });
+      toast('Nota publicada 📝');
+    },
+    host => {
+      if (!drawing) return;
+      const cv = $('.doodle', host); ctx = cv.getContext('2d');
+      ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.lineWidth = 7; ctx.strokeStyle = '#1b1b2b';
+      let down = false, last = null;
+      const pos = e => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) / r.width * cv.width, (e.clientY - r.top) / r.height * cv.height]; };
+      cv.addEventListener('pointerdown', e => { down = true; last = pos(e); cv.setPointerCapture(e.pointerId); ctx.beginPath(); ctx.arc(last[0], last[1], 3, 0, 7); ctx.fillStyle = ctx.strokeStyle; ctx.fill(); dirty = true; });
+      cv.addEventListener('pointermove', e => { if (!down) return; const p = pos(e); ctx.beginPath(); ctx.moveTo(last[0], last[1]); ctx.lineTo(p[0], p[1]); ctx.stroke(); last = p; });
+      cv.addEventListener('pointerup', () => { down = false; });
+      host.addEventListener('click', e => {
+        if (e.target.closest('[data-clear]')) { ctx.clearRect(0, 0, cv.width, cv.height); dirty = false; }
+        const ink = e.target.closest('[data-ink]');
+        if (ink) { ctx.strokeStyle = ink.dataset.ink; $$('[data-ink]', host).forEach(b => b.classList.toggle('on', b === ink)); }
+      });
+    });
+  }
+
+  function memberSheet(m) {
+    const isNew = !m;
+    m = m || { name: '', emoji: '🙂', color: ['#ff6b9a', '#4fc3f7', '#ffd166', '#5cf2a5', '#c9a7ff', '#ffa94d'][(S().members || []).length % 6], birthday: '' };
+    const EMO = ['🙂', '😎', '🌸', '🚀', '🦖', '🦄', '🐱', '🐶', '⚽', '🎸', '🌈', '👑', '🦊', '🐼', '🍓', '⭐', '👵', '👴', '🧒', '👶'];
+    sheet(html`<h2>${isNew ? 'Nueva persona' : 'Editar ' + m.name}</h2><form class="col">
+      <input name="name" type="text" value="${m.name}" placeholder="Nombre" required maxlength="20">
+      <div class="tag">Emoji</div><div class="emojis">${EMO.map(e => html`<button type="button" class="${m.emoji === e ? 'on' : ''}" data-emo="${e}">${e}</button>`)}</div><input name="emoji" type="text" value="${m.emoji}" maxlength="4">
+      <label class="field">Color<input name="color" type="color" value="${m.color}" style="height:3rem;padding:.3rem"></label>
+      <label class="field">Cumpleaños (fecha de nacimiento)<input name="birthday" type="date" value="${m.birthday || ''}"></label>
+      <button class="btn glass press primary block">${isNew ? 'Añadir' : 'Guardar'}</button>
+      ${isNew ? '' : html`<button type="button" class="btn glass press danger block" data-delm="1">Eliminar persona</button>`}
+      <button type="button" class="btn glass press block" data-close>Cancelar</button></form>`,
+    fd => {
+      const item = { name: fd.get('name').trim(), emoji: fd.get('emoji').trim() || '🙂', color: fd.get('color'), birthday: fd.get('birthday') };
+      if (isNew) {
+        const id = FC.uid(); FC.add('members', Object.assign({ id }, item));
+        if (!me || !meM()) { me = id; localStorage.setItem('fc_me', id); }
+      } else FC.update('members', m.id, item);
+    },
+    (host, close) => {
+      host.addEventListener('click', e => { const b = e.target.closest('[data-emo]'); if (b) { $('[name=emoji]', host).value = b.dataset.emo; $$('[data-emo]', host).forEach(x => x.classList.toggle('on', x === b)); } });
+      const d = $('[data-delm]', host);
+      if (d) d.onclick = () => { if (confirm(`¿Eliminar a ${m.name}?`)) { FC.remove('members', m.id); close(); } };
+    });
+  }
+
+  function choreSheet(c) {
+    const isNew = !c;
+    c = c || { title: '', emoji: '🧹', memberId: '', points: 5, freq: 'daily' };
+    sheet(html`<h2>${isNew ? 'Nueva tarea' : 'Editar tarea'}</h2><form class="col">
+      <div class="row"><input name="emoji" type="text" value="${c.emoji}" maxlength="4" style="width:4rem;text-align:center"><input name="title" type="text" value="${c.title}" placeholder="Ej: Regar las plantas" required></div>
+      <div class="tag">¿Quién?</div><div class="mchips"><label class="mchip"><input type="radio" name="memberId" value="" ${c.memberId ? '' : 'checked'}><span>🙋 Cualquiera</span></label>${(S().members || []).map(m => html`<label class="mchip" style="--c:${safeColor(m.color)}"><input type="radio" name="memberId" value="${m.id}" ${c.memberId === m.id ? 'checked' : ''}><span>${m.emoji} ${m.name}</span></label>`)}</div>
+      <div class="grid2"><label class="field">Estrellas<input name="points" type="number" min="0" max="100" value="${c.points}"></label>
+      <label class="field">Frecuencia<select name="freq">${[['daily', 'Diaria'], ['weekly', 'Semanal'], ['once', 'Una vez']].map(([k, l]) => html`<option value="${k}" ${c.freq === k ? 'selected' : ''}>${l}</option>`)}</select></label></div>
+      <button class="btn glass press primary block">Guardar</button><button type="button" class="btn glass press block" data-close>Cancelar</button></form>`,
+    fd => {
+      const item = { title: fd.get('title').trim(), emoji: fd.get('emoji').trim(), memberId: fd.get('memberId'), points: +fd.get('points') || 0, freq: fd.get('freq') };
+      if (isNew) FC.add('chores', Object.assign(item, { lastDone: '', doneBy: '' })); else FC.update('chores', c.id, item);
+    });
+  }
+
+  function routineSheet(r) {
+    const isNew = !r;
+    r = r || { name: '', emoji: '☀️', memberId: me, steps: [] };
+    sheet(html`<h2>${isNew ? 'Nueva rutina' : 'Editar rutina'}</h2><form class="col">
+      <div class="row"><input name="emoji" type="text" value="${r.emoji}" maxlength="4" style="width:4rem;text-align:center"><input name="name" type="text" value="${r.name}" placeholder="Ej: Rutina de noche" required></div>
+      <div class="tag">¿De quién?</div>${memberChips('memberId', [r.memberId], 'radio')}
+      <label class="field">Pasos (uno por línea, puedes empezar con un emoji)<textarea name="steps" rows="6" placeholder="🪥 Lavarse los dientes&#10;📖 Leer un cuento">${r.steps.map(s => (s.emoji ? s.emoji + ' ' : '') + s.text).join('\n')}</textarea></label>
+      <small class="muted">Al completar todos los pasos se ganan 10 ⭐</small>
+      <button class="btn glass press primary block">Guardar</button>${isNew ? '' : html`<button type="button" class="btn glass press danger block" data-delr="1">Eliminar</button>`}<button type="button" class="btn glass press block" data-close>Cancelar</button></form>`,
+    fd => {
+      const old = r.steps || [];
+      const steps = fd.get('steps').split('\n').map(l => l.trim()).filter(Boolean).map((l, i) => {
+        const m = l.match(/^(\p{Extended_Pictographic}[\u{FE0F}\u{200D}\p{Extended_Pictographic}]*)\s*(.*)$/u);
+        const emoji = m ? m[1] : '', text = m ? m[2] : l;
+        const prev = old.find(s => s.text === text);
+        return { id: prev ? prev.id : FC.uid(), emoji, text };
+      });
+      const item = { name: fd.get('name').trim(), emoji: fd.get('emoji').trim(), memberId: fd.get('memberId') || '', steps };
+      if (isNew) FC.add('routines', Object.assign(item, { progress: {} })); else FC.update('routines', r.id, Object.assign(item, { steps: null })) && FC.update('routines', r.id, { steps });
+    },
+    (host, close) => { const d = $('[data-delr]', host); if (d) d.onclick = () => { if (confirm('¿Eliminar la rutina?')) { FC.remove('routines', r.id); close(); } }; });
+  }
+
+  // ------------------------------------------------------------------ eventos de la interfaz
+  document.addEventListener('submit', e => {
+    const f = e.target.closest('[data-form]'); if (!f) return;
+    e.preventDefault();
+    const fd = new FormData(f), kind = f.dataset.form;
+    if (kind === 'shop') {
+      let text = (fd.get('text') || '').trim(); if (!text) return;
+      let qty = ''; const m = text.match(/^(\d+[.,]?\d*\s*(?:kg|g|l|ml|uds?|paquetes?|botes?|latas?)?)\s+(.+)$/i);
+      if (m) { qty = m[1]; text = m[2]; }
+      const cat = $('#shop-cat') ? $('#shop-cat').value : 'otros';
+      localStorage.setItem('fc_cat', cat);
+      FC.add('shopping', { text: cap(text), qty, cat, done: false, by: me });
+      f.reset(); f.querySelector('input').focus();
+    } else if (kind === 'grat') {
+      const text = (fd.get('text') || '').trim(); if (!text) return;
+      FC.add('gratitude', { text, author: me }); f.reset(); FC.play('pop');
+    } else if (kind === 'countdown') {
+      FC.add('countdowns', { title: fd.get('title').trim(), date: fd.get('date'), emoji: fd.get('emoji').trim() }); f.reset();
+    } else if (kind === 'capsule') {
+      if (fd.get('openDate') <= ymd(new Date())) return toast('Elige una fecha futura 🔮');
+      FC.add('capsules', { message: fd.get('message').trim(), openDate: fd.get('openDate'), author: me }); f.reset(); toast('Cápsula sellada hasta el ' + fd.get('openDate') + ' 🔒');
+    } else if (kind === 'feed') {
+      const feeds = (S().settings.icsFeeds || []).concat([{ id: FC.uid(), name: fd.get('name').trim(), url: fd.get('url').trim(), memberId: fd.get('memberId') }]);
+      FC.merge('settings', { icsFeeds: feeds }); f.reset(); toast('Calendario añadido, sincronizando…');
+    } else if (kind === 'geo') {
+      const q = (fd.get('q') || '').trim(); if (!q) return;
+      api('/api/geocode?q=' + encodeURIComponent(q)).then(r => {
+        const res = (r.results || []);
+        $('#geo-res').innerHTML = res.length ? html`${res.map(x => html`<button type="button" class="btn glass press" data-geo="${JSON.stringify({ name: x.name, lat: x.latitude, lon: x.longitude })}">${x.name}, ${x.admin1 || ''} ${x.country_code || ''}</button>`)}`.s : '<div class="empty">Sin resultados</div>';
+      }).catch(() => toast('No se pudo buscar (¿hay Internet en la Pi?)'));
+    }
+  });
+
+  function api(url, opts = {}) {
+    opts.headers = Object.assign({ Authorization: 'Bearer ' + FC.token }, opts.headers || {});
+    return fetch(url, opts).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); });
+  }
+
+  document.addEventListener('change', async e => {
+    const t = e.target, d = t.dataset;
+    if (d.set) { let v = t.value; if (d.num) v = +v; if (d.set === 'pin' && !/^\d{4,8}$/.test(v)) return toast('El PIN debe tener de 4 a 8 cifras'); FC.merge('settings', { [d.set]: v }); }
+    else if (d.setbool) FC.merge('settings', { [d.setbool]: t.checked });
+    else if (d.setwifi) FC.merge('settings', { wifi: { [d.setwifi]: t.value } });
+    else if (d.localq) { localStorage.setItem('fc_q', t.value); Glass.setQuality(t.value); }
+    else if (d.status) { FC.merge('statuses', { [me]: { status: d.status, text: '', ts: Date.now() } }); FC.play('pop'); }
+    else if (d.meal) {
+      const [date, slot] = d.meal.split('|');
+      const ex = (S().meals || []).find(m => m.date === date && m.slot === slot);
+      const text = t.value.trim();
+      if (ex) text ? FC.update('meals', ex.id, { text }) : FC.remove('meals', ex.id);
+      else if (text) FC.add('meals', { date, slot, text });
+    }
+    else if (d.upload) {
+      const files = [...t.files];
+      for (const [i, f] of files.entries()) {
+        toast(`Subiendo foto ${i + 1}/${files.length}…`);
+        try { await uploadPhoto(f); } catch (err) { toast('Error al subir ' + f.name, 'warn'); }
+      }
+      t.value = '';
+    }
+    else if (d.import) {
+      const f = t.files[0]; if (!f) return;
+      if (!confirm('¿Reemplazar todos los datos por la copia?')) return;
+      try { await api('/api/import', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: await f.text() }); toast('Copia restaurada ✅'); } catch (err) { toast('Copia no válida', 'warn'); }
+    }
+  });
+
+  async function uploadPhoto(file) {
+    const url = URL.createObjectURL(file);
+    const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; });
+    const max = 1920, s = Math.min(1, max / Math.max(img.width, img.height));
+    const c = document.createElement('canvas'); c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    URL.revokeObjectURL(url);
+    const data = c.toDataURL('image/jpeg', 0.85);
+    const caption = prompt('Pie de foto (opcional):', '') || '';
+    await api('/api/photo', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ data, caption, by: me, w: c.width, h: c.height }) });
+    toast('Foto subida 🖼️');
+  }
+
+  document.addEventListener('click', e => {
+    const t = e.target.closest('[data-tab],[data-me],[data-nav],[data-cal],[data-calmode],[data-screen],[data-ann],[data-timer],[data-mood],[data-act],[data-del],[data-edit],[data-showday],[data-pin],[data-react],[data-sub],[data-shop],[data-chore],[data-editchore],[data-give],[data-redeem],[data-step],[data-editroutine],[data-vote],[data-closepoll],[data-delphoto],[data-editmember],[data-delfeed],[data-geo],[data-bcolor],[data-bsize],[data-btool],[data-bbg],[data-bact],[data-bload]');
+    if (!t) return;
+    const d = t.dataset, st = S();
+    if (d.tab) { tab = d.tab; localStorage.setItem('fc_tab', tab); if (tab === 'mas') sub.mas = ''; $('#page').scrollTop = 0; render(); }
+    else if (d.me) { me = d.me; localStorage.setItem('fc_me', me); render(); }
+    else if (d.nav) { sendNav({ view: d.nav }); FC.play('pop'); }
+    else if (d.cal !== undefined) sendNav({ view: 'calendar', dir: +d.cal });
+    else if (d.calmode) sendNav({ calMode: d.calmode });
+    else if (d.showday) sendNav({ view: 'calendar', day: d.showday });
+    else if (d.screen) FC.send({ t: 'screen', mode: d.screen });
+    else if (d.ann) { const [emoji, text] = d.ann.split('|'); FC.act('announce', { emoji, text, from: me, rsvp: true, sound: 'bell' }); toast('Aviso enviado 📣'); }
+    else if (d.timer) { FC.act('timerAdd', { seconds: +d.timer * 60, label: `${d.timer} min`, by: me }); toast(`Temporizador de ${d.timer} min ⏲️`); }
+    else if (d.mood) { FC.act('mood', { memberId: me, mood: d.mood }); FC.play('pop'); }
+    else if (d.del) { const [col, id] = d.del.split('|'); FC.remove(col, id); }
+    else if (d.edit) { const ev = (st.events || []).find(x => x.id === d.edit); if (ev) eventSheet(ev); else toast('Este evento viene de un calendario externo o es automático'); }
+    else if (d.pin) { const n = st.notes.find(x => x.id === d.pin); if (n) FC.update('notes', n.id, { pinned: !n.pinned }); }
+    else if (d.react) FC.act('react', { id: d.react, emoji: '❤️' });
+    else if (d.sub) { const [k, v] = d.sub.split('|'); sub[k] = v; $('#page').scrollTop = 0; render(); }
+    else if (d.shop) { if (e.target.closest('.acts')) return; const it = st.shopping.find(x => x.id === d.shop); if (it) FC.update('shopping', it.id, { done: !it.done }); }
+    else if (d.chore) { const c = st.chores.find(x => x.id === d.chore); if (c) FC.act('choreDone', FC.choreDone(c) ? { id: c.id, undo: true } : { id: c.id, memberId: c.memberId || me }); }
+    else if (d.editchore) choreSheet(st.chores.find(x => x.id === d.editchore));
+    else if (d.give) { const n = prompt('¿Cuántas estrellas? (negativo para quitar)', '5'); if (n) FC.act('points', { memberId: d.give, points: +n, reason: prompt('¿Por qué?', '¡Bien hecho!') || 'Puntos extra' }); }
+    else if (d.redeem) { const r = st.rewards.find(x => x.id === d.redeem); if (r && confirm(`¿Canjear «${r.title}» por ${r.cost} ⭐?`)) FC.act('redeem', { rewardId: r.id, memberId: me }); }
+    else if (d.step) { const [rid, sid] = d.step.split('|'); const r = st.routines.find(x => x.id === rid); if (r) FC.act('routineStep', { id: rid, stepId: sid, done: !((r.progress || {})[ymd(new Date())] || {})[sid] }); }
+    else if (d.editroutine) routineSheet(st.routines.find(x => x.id === d.editroutine));
+    else if (d.vote) { const [pollId, optionId] = d.vote.split('|'); FC.act('vote', { pollId, optionId, voter: me }); }
+    else if (d.closepoll) { const p = st.polls.find(x => x.id === d.closepoll); if (p) FC.update('polls', p.id, { closed: !p.closed }); }
+    else if (d.delphoto) { if (confirm('¿Borrar esta foto?')) FC.act('photoDelete', { id: d.delphoto }); }
+    else if (d.editmember) memberSheet(st.members.find(x => x.id === d.editmember));
+    else if (d.delfeed) FC.merge('settings', { icsFeeds: (st.settings.icsFeeds || []).filter(f => f.id !== d.delfeed) });
+    else if (d.geo) { const loc = JSON.parse(d.geo); FC.merge('settings', { location: loc }); toast('Ubicación: ' + loc.name); }
+    else if (d.bcolor) { bstyle.color = d.bcolor; if (bstyle.tool === 'eraser') bstyle.tool = 'pen'; renderBoardTools(); }
+    else if (d.bsize) { bstyle.size = +d.bsize; renderBoardTools(); }
+    else if (d.btool) { bstyle.tool = d.btool; renderBoardTools(); }
+    else if (d.bbg) FC.merge('board', { bg: d.bbg });
+    else if (d.bload) { FC.act('boardLoad', { id: d.bload }); toast('Pizarra cargada'); }
+    else if (d.bact === 'undo') FC.act('boardUndo', { member: me });
+    else if (d.bact === 'save') { const name = prompt('Nombre del dibujo:', 'Dibujo de ' + (meM() || {}).name); if (name !== null) FC.act('boardSave', { name, by: me }); }
+    else if (d.bact === 'clear') { if (confirm('¿Borrar toda la pizarra? (para todos)')) FC.act('boardClear'); }
+    else if (d.act) ACTIONS[d.act] && ACTIONS[d.act]();
+  });
+
+  const ACTIONS = {
+    'member-new': () => memberSheet(),
+    'event-new': () => eventSheet(),
+    'note-new': () => noteSheet(false),
+    'note-draw': () => noteSheet(true),
+    'chore-new': () => choreSheet(),
+    'routine-new': () => routineSheet(),
+    'shop-clear': () => FC.send({ t: 'op', col: 'shopping', op: 'clearDone' }),
+    'ics-refresh': () => FC.act('icsRefresh'),
+    'revoke': () => { if (confirm('Todos los móviles (también este) tendrán que volver a meter el PIN. ¿Seguir?')) FC.act('revokeTokens'); },
+    'reward-new': () => sheet(html`<h2>Nueva recompensa</h2><form class="col"><div class="row"><input name="emoji" type="text" value="🎁" maxlength="4" style="width:4rem;text-align:center"><input name="title" type="text" placeholder="Ej: Elegir la cena" required></div>
+      <label class="field">Cuesta (estrellas)<input name="cost" type="number" min="1" value="30"></label><button class="btn glass press primary block">Añadir</button></form>`,
+      fd => { FC.add('rewards', { title: fd.get('title').trim(), emoji: fd.get('emoji').trim(), cost: +fd.get('cost') || 10 }); }),
+    'announce-custom': () => sheet(html`<h2>📣 Aviso en la pantalla</h2><form class="col"><div class="row"><input name="emoji" type="text" value="📣" maxlength="4" style="width:4rem;text-align:center"><input name="text" type="text" placeholder="¡Bajad que nos vamos!" required maxlength="120"></div>
+      <div class="row"><span class="grow">Pedir respuesta («¡Voy!»)</span><label class="switch"><input type="checkbox" name="rsvp" checked><span></span></label></div>
+      <label class="field">Sonido<select name="sound"><option value="bell">🔔 Campana</option><option value="chime">🎐 Suave</option></select></label>
+      <button class="btn glass press primary block">Enviar</button></form>`,
+      fd => { FC.act('announce', { emoji: fd.get('emoji'), text: fd.get('text'), rsvp: fd.get('rsvp') === 'on', from: me, sound: fd.get('sound') }); toast('Aviso enviado 📣'); }),
+    'timer-custom': () => sheet(html`<h2>⏲️ Temporizador</h2><form class="col"><input name="label" type="text" placeholder="¿Para qué? (ej: Pasta 🍝)" maxlength="30">
+      <div class="grid2"><label class="field">Minutos<input name="min" type="number" min="0" max="600" value="10"></label><label class="field">Segundos<input name="sec" type="number" min="0" max="59" value="0"></label></div>
+      <button class="btn glass press primary block">Empezar</button></form>`,
+      fd => { const s = (+fd.get('min') || 0) * 60 + (+fd.get('sec') || 0); if (s < 5) return false; FC.act('timerAdd', { seconds: s, label: fd.get('label') || FC.mmss(s), by: me }); }),
+    'spin-members': () => { const ms = (S().members || []).map(m => `${m.emoji} ${m.name}`); if (ms.length < 2) return toast('Hacen falta al menos 2 personas'); FC.act('spin', { title: '¿A quién le toca?', options: ms, from: me }); FC.send({ t: 'screen', mode: 'wake' }); },
+    'spin-custom': () => sheet(html`<h2>🎡 Ruleta</h2><form class="col"><input name="title" type="text" placeholder="¿Qué decidimos?" value="¿Qué cenamos?">
+      <label class="field">Opciones (una por línea)<textarea name="opts" rows="6">Pizza 🍕\nTortilla 🥚\nSushi 🍣\nHamburguesa 🍔</textarea></label><button class="btn glass press primary block">¡Girar en la pantalla!</button></form>`,
+      fd => { const options = fd.get('opts').split('\n').map(s => s.trim()).filter(Boolean); if (options.length < 2) return false; FC.act('spin', { title: fd.get('title'), options, from: me }); }),
+    'status-text': () => sheet(html`<h2>💬 Mi estado</h2><form class="col"><div class="mchips">${FC.STATUSES.map((s, i) => html`<label class="mchip" style="--c:${s.color}"><input type="radio" name="status" value="${s.id}" ${i === 3 ? 'checked' : ''}><span>${s.emoji} ${s.label}</span></label>`)}</div>
+      <input name="text" type="text" placeholder="Ej: Llego en 10 minutos" maxlength="60"><button class="btn glass press primary block">Publicar</button></form>`,
+      fd => { FC.merge('statuses', { [me]: { status: fd.get('status'), text: fd.get('text').trim(), ts: Date.now() } }); }),
+    'poll-new': () => sheet(html`<h2>🗳️ Nueva votación</h2><form class="col"><input name="q" type="text" placeholder="¿Qué hacemos el sábado?" required>
+      <label class="field">Opciones (una por línea)<textarea name="opts" rows="5">Excursión 🥾\nCine 🍿\nJuegos de mesa 🎲</textarea></label><button class="btn glass press primary block">Crear y mostrar</button></form>`,
+      fd => { const options = fd.get('opts').split('\n').map(s => s.trim()).filter(Boolean).map(text => ({ id: FC.uid(), text })); if (options.length < 2) return false;
+        FC.add('polls', { question: fd.get('q').trim(), options, votes: {}, closed: false, by: me }); sendNav({ view: 'extras' }); }),
+    'meal-shop': () => {
+      const t = ymd(new Date());
+      const meals = (S().meals || []).filter(m => m.date === t).map(m => m.text);
+      if (!meals.length) return toast('No hay menú para hoy');
+      sheet(html`<h2>🛒 Ingredientes</h2><p class="muted" style="margin:0">Menú de hoy: ${meals.join(' · ')}</p><form class="col"><textarea name="items" rows="5" placeholder="Un ingrediente por línea"></textarea><button class="btn glass press primary block">Añadir a la compra</button></form>`,
+        fd => { fd.get('items').split('\n').map(s => s.trim()).filter(Boolean).forEach(text => FC.add('shopping', { text: cap(text), qty: '', cat: 'despensa', done: false, by: me })); toast('Añadido a la compra 🛒'); });
+    }
+  };
+
+  $('#me-btn').addEventListener('click', () => { me = ''; localStorage.removeItem('fc_me'); render(); });
+
+  // ------------------------------------------------------------------ eventos del servidor
+  const myAnns = new Map();
+  FC.on('announce', a => {
+    if (a.from === me) return;
+    FC.play('chime');
+    if (navigator.vibrate) navigator.vibrate([120, 60, 120]);
+    const from = mem(a.from);
+    const sh = sheet(html`<div class="center col" style="align-items:center"><div class="big-emoji" style="font-size:4rem">${a.emoji}</div><h2>${a.text}</h2><small class="muted">${from ? from.name : ''}</small></div>
+      ${a.rsvp ? html`<div class="grid2">${['¡Voy! 🏃', '5 min ⏳', 'No puedo 🙅', 'Ya estoy 👋'].map(x => html`<button class="btn glass press" data-rsvp="${x}">${x}</button>`)}</div>` : ''}
+      <button class="btn glass press" data-close>Cerrar</button>`, null, (host, close) => {
+      host.addEventListener('click', e => { const b = e.target.closest('[data-rsvp]'); if (b) { FC.act('rsvp', { annId: a.id, memberId: me, answer: b.dataset.rsvp }); close(); toast('Respuesta enviada'); } });
+    });
+    myAnns.set(a.id, sh);
+  });
+  FC.on('rsvp', m => { const who = mem(m.memberId); if (who && m.memberId !== me) toast(`${who.emoji} ${who.name}: ${m.answer}`); });
+  FC.on('confetti', m => { if (m.memberId === me) { FC.confetti(40); } if (m.text) toast(m.text); });
+  FC.on('spin', m => toast(`🎡 La ruleta dice: ${m.options[m.result]}`));
+
+  FC.on('change', col => {
+    const st = S();
+    if (col === '*' || col === 'settings') {
+      const theme = st.settings.theme === 'auto' || st.settings.theme === 'photo' ? 'aurora' : st.settings.theme;
+      if (theme !== Glass._theme) Glass.setWallpaper(theme);
+      Glass.setQuality(localStorage.getItem('fc_q') || 'auto');
+    }
+    if (tab === 'pizarra' && board && (col === 'board' || col === '*')) {
+      board.setStrokes(st.board.strokes);
+      const h = $('.rboard-host'); if (h) h.className = 'rboard-host bg-' + (st.board.bg || 'glass');
+      renderBoardTools();
+      return;
+    }
+    schedule();
+  });
+  FC.on('connected', m => { for (const s of m.live || []) pending.set(s.id, s); renderTop(); });
+  FC.on('disconnected', renderTop);
+
+  setInterval(() => {
+    $$('[data-countdown]').forEach(el => { const left = (+el.dataset.countdown - FC.now()) / 1000; el.textContent = left > 0 ? mmss(left) : '¡Ya!'; });
+  }, 1000);
+
+  authFlow();
+})();

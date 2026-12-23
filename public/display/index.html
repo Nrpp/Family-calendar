@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="es" class="q-lite">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <title>Calendario familiar</title>
+  <link rel="icon" href="../shared/icon.svg">
+  <link rel="stylesheet" href="../shared/ui.css">
+  <link rel="stylesheet" href="display.css">
+</head>
+<body>
+  <div id="app">
+    <header id="topbar">
+      <div id="clock" class="glass">
+        <div class="time"><span id="clock-h">--:--</span><span id="clock-s" class="faint"></span></div>
+        <div id="clock-date" class="muted"></div>
+      </div>
+      <div id="ticker" class="glass"><div id="ticker-inner"></div></div>
+      <div id="weather-now" class="glass press" data-go="home"></div>
+      <div id="family-strip" class="glass"></div>
+    </header>
+
+    <main id="view"></main>
+
+    <nav id="dock" class="glass"></nav>
+  </div>
+
+  <div id="timers"></div>
+  <div id="cursors"></div>
+  <div id="overlay"></div>
+  <div id="night" class="hidden"><div class="night-clock"></div><div class="night-next"></div></div>
+  <div id="offline" class="hidden glass dark">Reconectando con el servidor…</div>
+
+  <script src="../shared/glass.js"></script>
+  <script src="../shared/core.js"></script>
+  <script src="../shared/board.js"></script>
+  <script src="display.js"></script>
+</body>
+</html>

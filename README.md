@@ -1,1 +1,109 @@
-# Family-calendar
+# 🏡 Calendario Familiar · Liquid Glass
+
+Un calendario familiar para una pantalla en casa (pensado para **Raspberry Pi 3**), con la estética
+*Liquid Glass* de Apple y **mando a distancia desde cualquier móvil**. Todo se sincroniza al instante.
+
+- **Pantalla** (`/display`): lo que se ve en la Raspberry, en modo kiosco. También se puede tocar si es táctil.
+- **Mando** (`/remote`): web app para el móvil (se puede "añadir a la pantalla de inicio"). Se empareja escaneando un QR.
+
+Sin build, sin bases de datos nativas, solo 2 dependencias (`ws` y `qrcode-svg`). Los datos se guardan en `data/db.json`.
+
+---
+
+## ✨ El efecto Liquid Glass
+
+Las librerías [liquidGL](https://github.com/naughtyduk/liquidGL) y [LiquidGlass](https://github.com/ybouane/liquidglass)
+capturan el DOM a una textura WebGL en cada frame. Es precioso, pero en una Pi 3 iría a pocos fps.
+Por eso el proyecto trae su propio motor (`public/shared/glass.js`) inspirado en sus shaders, con 3 niveles:
+
+| Calidad | Cómo funciona | Para |
+|---|---|---|
+| **Ligera** | Cada panel pinta una copia **pre-desenfocada** del fondo con `background-attachment: fixed`, alineada píxel a píxel → vidrio esmerilado con coste de GPU casi nulo | Raspberry Pi 3 (se elige sola) |
+| **Equilibrada** | `backdrop-filter` real (desenfoque + saturación) | Móviles y tablets |
+| **Ultra** | **Refracción real**: filtro SVG con un mapa de desplazamiento generado para cada tamaño de panel (bisel tipo *squircle*), **aberración cromática** por canal y brillo especular que sigue al dedo | Ordenadores con Chromium |
+
+Además: borde especular, respuesta "gel" al pulsar, fondos generativos (Aurora, Atardecer, Océano, Bosque, Noche,
+Navidad, Caramelo, automático según la época/hora, o **una foto familiar**). La calidad se cambia en *Ajustes*
+(o con `?q=ultra` en la URL de la pantalla para probar).
+
+## 📋 Funciones
+
+**Las tres principales**
+1. **Calendario** — vistas Mes / Semana / Agenda, eventos de todo el día o con hora, por persona y con colores, repeticiones (diaria, semanal con días concretos, mensual, anual, hasta una fecha) y avisos en pantalla con sonido.
+2. **Pizarra mágica** — se dibuja **a la vez desde varios móviles y la pantalla**, en vivo, viendo un "cursor fantasma" con el nombre de quién dibuja. Boli, rotulador, neón, arcoíris y goma; 4 fondos; deshacer; galería de pizarras guardadas.
+3. **Muro de notas** — notas de colores, fijadas, para alguien concreto, con letra manuscrita, **notas dibujadas a mano** desde el móvil, que caducan solas, y reacciones ❤️ tocando la nota.
+
+**Y 24 extra**
+
+4. 🧠 **Asistente familiar**: cruza tiempo + agenda + listas ("hoy llueve: paraguas", "mañana se madruga", "el cumple de X es en 3 días", "¿qué cenamos?").
+5. 📣 **Llamar a todos con respuesta**: "¡A cenar!" sale a pantalla completa con campana y llega a todos los móviles, que contestan "¡Voy!", "5 min"… y las respuestas aparecen en la pantalla.
+6. 🎡 **Ruleta de decisiones**: se lanza desde el móvil y gira en la pantalla (¿quién friega? ¿qué peli?).
+7. 💌 **Cápsula del tiempo**: mensajes al futuro **sellados en el servidor** hasta la fecha elegida (nadie puede leerlos antes, ni con la copia de la pantalla).
+8. ⏲️ **Temporizadores de cocina**: se ponen desde el móvil, se ven en la pantalla y suenan.
+9. 🛒 **Lista de la compra** compartida, por categorías, con cantidades ("2 kg patatas").
+10. 🧹 **Tareas con estrellas** ⭐ (diarias, semanales o de una vez) y confeti al completarlas.
+11. 🎁 **Recompensas canjeables** con las estrellas, e historial.
+12. 🔥 **Rachas** de días seguidos ayudando.
+13. 🍽️ **Menú semanal** (comida y cena, dos semanas), con paso de ingredientes a la compra.
+14. 📋 **Rutinas para peques** (mañana, noche…) con pasos que se tachan en la pantalla táctil y premio al terminar.
+15. 😄 **Termómetro de ánimo**: cada uno marca cómo se siente y se ve la semana.
+16. 🚦 **¿Dónde está cada uno?**: estados (en casa, de camino, en el cole…) con mensaje ("llego en 10 min").
+17. 🗳️ **Votaciones familiares** con resultados en vivo.
+18. ⏳ **Cuentas atrás** para viajes, vacaciones o fiestas.
+19. 🎂 **Cumpleaños automáticos** con la edad que se cumple.
+20. 🫙 **Tarro de gratitud**.
+21. 💬 **Pregunta del día** para la cena y frase del día.
+22. 🖼️ **Álbum y salvapantallas de fotos** (efecto Ken Burns) subidas desde el móvil.
+23. 🌙 **Modo noche** automático: pantalla casi negra con reloj tenue y el primer plan de mañana.
+24. 🌤️ **El tiempo** (Open-Meteo, sin API key): ahora, por horas y 7 días.
+25. 📥 **Calendarios externos** de Google / iCloud / Outlook (enlace ICS secreto).
+26. 📶 **WiFi de invitados por QR** y **emparejado del móvil por QR**.
+27. 💾 **Copia de seguridad** descargable y restaurable.
+
+## 🚀 Instalación en la Raspberry Pi 3
+
+Necesitas Raspberry Pi OS **con escritorio** (Bookworm) y conexión a Internet.
+
+```bash
+git clone https://github.com/nrpp/family-calendar.git
+```
+
+```bash
+cd family-calendar && bash scripts/install-pi.sh --gpu
+```
+
+```bash
+sudo reboot
+```
+
+El instalador pone Node.js y Chromium, crea un servicio que arranca el servidor al encender, abre la pantalla
+en modo kiosco, desactiva el apagado de pantalla y (con `--gpu`) reserva 128 MB para la GPU.
+
+Al arrancar verás la pantalla. Ve a **Más → Conecta tu móvil** y escanea el QR (ya lleva el PIN).
+El PIN también aparece en el registro: `journalctl -u family-calendar`.
+
+### Probar en un ordenador
+
+```bash
+npm install && npm start
+```
+
+Abre `http://localhost:3000/display/` (pantalla) y, desde el móvil en la misma WiFi, `http://IP-DEL-ORDENADOR:3000/remote/`.
+
+### Usarlo fuera de casa
+El mando funciona en la WiFi de casa. Para usarlo desde fuera, lo más sencillo y seguro es instalar
+[Tailscale](https://tailscale.com) en la Pi y en los móviles (no abras el puerto en el router).
+
+## 🛠️ Estructura
+
+```
+server/index.js      HTTP + WebSocket, acciones (votos, ruleta, avisos, puntos…), tiempo e ICS
+server/store.js      almacén JSON con escrituras atómicas (cuida la tarjeta SD)
+server/ics.js        importador ICS (RRULE, EXDATE, día completo, zonas horarias)
+public/shared/       glass.js (motor Liquid Glass), core.js (sync, fechas, recurrencias), board.js (pizarra), ui.css
+public/display/      la pantalla de la Pi
+public/remote/       el mando del móvil
+scripts/             instalador y lanzador kiosco
+```
+
+Variables de entorno: `PORT` (por defecto 3000) y `FC_DATA_DIR` (carpeta de datos).

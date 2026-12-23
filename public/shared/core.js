@@ -1,0 +1,385 @@
+/* Núcleo compartido: conexión en tiempo real, utilidades, fechas y recurrencias. */
+(function () {
+  // ------------------------------------------------------------ HTML seguro
+  class Raw { constructor(s) { this.s = s; } toString() { return this.s; } }
+  const raw = s => new Raw(s);
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const val = v => v instanceof Raw ? v.s : Array.isArray(v) ? v.map(val).join('') : (v === null || v === undefined || v === false) ? '' : esc(v);
+  function html(strings, ...vals) {
+    let out = '';
+    strings.forEach((s, i) => { out += s; if (i < vals.length) out += val(vals[i]); });
+    return new Raw(out);
+  }
+  const $ = (sel, el = document) => el.querySelector(sel);
+  const $$ = (sel, el = document) => [...el.querySelectorAll(sel)];
+  const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+
+  // ------------------------------------------------------------ fechas
+  const pad = n => String(n).padStart(2, '0');
+  const ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const hm = d => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  const localStr = d => ymd(d) + 'T' + hm(d);
+  function parseLocal(s) {
+    if (!s) return null;
+    const m = String(s).match(/^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}))?/);
+    if (!m) return null;
+    return new Date(+m[1], +m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0));
+  }
+  const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n, d.getHours(), d.getMinutes());
+  const startOfDay = d => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  const sameDay = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+  const daysBetween = (a, b) => Math.round((startOfDay(b) - startOfDay(a)) / 864e5);
+  function startOfWeek(d, weekStart = 1) {
+    const s = startOfDay(d);
+    const diff = (s.getDay() - weekStart + 7) % 7;
+    return addDays(s, -diff);
+  }
+  const LOCALE = 'es-ES';
+  const fmt = (d, opts) => new Intl.DateTimeFormat(LOCALE, opts).format(d);
+  const cap = s => s ? s[0].toUpperCase() + s.slice(1) : s;
+  const DAYS_SHORT = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
+  const DAYS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+  const MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+  function relDay(d, now = new Date()) {
+    const n = daysBetween(now, d);
+    if (n === 0) return 'Hoy';
+    if (n === 1) return 'Mañana';
+    if (n === -1) return 'Ayer';
+    if (n > 1 && n < 7) return cap(DAYS[d.getDay()]);
+    return cap(fmt(d, { weekday: 'short', day: 'numeric', month: 'short' }));
+  }
+  function inWords(ms) {
+    const m = Math.round(ms / 60000);
+    if (m < 1) return 'ahora';
+    if (m < 60) return `en ${m} min`;
+    const h = Math.floor(m / 60), r = m % 60;
+    if (h < 24) return `en ${h} h${r ? ' ' + r + ' min' : ''}`;
+    const d = Math.round(h / 24);
+    return `en ${d} día${d > 1 ? 's' : ''}`;
+  }
+  function ago(ts) {
+    const s = (Date.now() - ts) / 1000;
+    if (s < 60) return 'ahora mismo';
+    if (s < 3600) return `hace ${Math.floor(s / 60)} min`;
+    if (s < 86400) return `hace ${Math.floor(s / 3600)} h`;
+    const d = Math.floor(s / 86400);
+    return d === 1 ? 'ayer' : `hace ${d} días`;
+  }
+  const mmss = s => { s = Math.max(0, Math.ceil(s)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60; return (h ? h + ':' + pad(m) : m) + ':' + pad(x); };
+
+  // ------------------------------------------------------------ recurrencias
+  /** Devuelve las apariciones de los eventos entre [from, to) ordenadas por fecha. */
+  function occurrences(events, from, to) {
+    const out = [];
+    const MAX = 2000;
+    for (const ev of events) {
+      const s = parseLocal(ev.start);
+      if (!s) continue;
+      const allDay = !!ev.allDay;
+      let e = parseLocal(ev.end);
+      let durDays = 1, dur = 3600e3;
+      if (allDay) durDays = e ? Math.max(1, daysBetween(s, e) + 1) : 1;
+      else dur = e && e > s ? e - s : 3600e3;
+      const ex = ev.exdates || [];
+      const push = st => {
+        const en = allDay ? addDays(startOfDay(st), durDays) : new Date(+st + dur);
+        if (en > from && st < to && !ex.includes(ymd(st))) out.push({ ev, start: st, end: en, allDay, key: ev.id + '@' + ymd(st) });
+      };
+      const r = ev.repeat || { freq: 'none' };
+      if (!r.freq || r.freq === 'none') { push(s); continue; }
+      const interval = Math.max(1, r.interval || 1);
+      const until = r.until ? addDays(parseLocal(r.until), 1) : null;
+      const count = r.count || Infinity;
+      const limit = until && until < to ? until : to;
+      const span = allDay ? durDays * 864e5 : dur;
+      let n = 0, guard = 0;
+      if (r.freq === 'daily') {
+        let k = 0;
+        if (from - s > span) k = Math.max(0, Math.floor(daysBetween(s, from) / interval) - 1);
+        n = k;
+        for (let d = addDays(s, k * interval); d < limit && n < count && guard++ < MAX; d = addDays(s, (++k) * interval)) { n++; push(d); }
+      } else if (r.freq === 'weekly') {
+        const days = (r.byday && r.byday.length ? r.byday : [s.getDay()]).slice().sort();
+        const wk0 = addDays(startOfDay(s), -s.getDay());
+        let w = 0;
+        if (from - s > span) w = Math.max(0, Math.floor(daysBetween(s, from) / (7 * interval)) - 1);
+        n = w * days.length;
+        outer: for (; guard++ < MAX; w++) {
+          const base = addDays(wk0, w * 7 * interval);
+          for (const wd of days) {
+            const d = new Date(base.getFullYear(), base.getMonth(), base.getDate() + wd, s.getHours(), s.getMinutes());
+            if (d < s) continue;
+            if (d >= limit || n >= count) break outer;
+            n++; push(d);
+          }
+        }
+      } else if (r.freq === 'monthly') {
+        let k = 0;
+        if (from - s > span) k = Math.max(0, ((from.getFullYear() - s.getFullYear()) * 12 + from.getMonth() - s.getMonth()) - 1);
+        k -= k % interval; n = k / interval;
+        for (; guard++ < MAX; k += interval) {
+          const d = new Date(s.getFullYear(), s.getMonth() + k, s.getDate(), s.getHours(), s.getMinutes());
+          if (d >= limit || n >= count) break;
+          n++;
+          if (d.getDate() === s.getDate()) push(d);
+        }
+      } else if (r.freq === 'yearly') {
+        let k = Math.max(0, from.getFullYear() - s.getFullYear() - 1);
+        k -= k % interval; n = k / interval;
+        for (; guard++ < MAX; k += interval) {
+          const d = new Date(s.getFullYear() + k, s.getMonth(), s.getDate(), s.getHours(), s.getMinutes());
+          if (d >= limit || n >= count) break;
+          n++;
+          if (d.getMonth() === s.getMonth()) push(d);
+        }
+      }
+    }
+    out.sort((a, b) => (b.allDay - a.allDay) || (a.start - b.start));
+    return out;
+  }
+
+  /** Todos los eventos: propios + externos (ICS) + cumpleaños automáticos + cuentas atrás. */
+  function allEvents(state) {
+    const list = (state.events || []).concat(state.extEvents || []);
+    for (const m of state.members || []) {
+      if (m.birthday && /^\d{4}-\d{2}-\d{2}$/.test(m.birthday)) {
+        list.push({ id: 'bday-' + m.id, title: `Cumple de ${m.name}`, emoji: '🎂', start: m.birthday, allDay: true, memberIds: [m.id], repeat: { freq: 'yearly', interval: 1 }, birthYear: +m.birthday.slice(0, 4), readonly: true, kind: 'birthday' });
+      }
+    }
+    return list;
+  }
+  function eventTitle(o) {
+    const ev = o.ev;
+    if (ev.kind === 'birthday') {
+      const age = o.start.getFullYear() - ev.birthYear;
+      return `${ev.title}${age > 0 && age < 130 ? ` (${age})` : ''}`;
+    }
+    return ev.title;
+  }
+
+  // ------------------------------------------------------------ el tiempo (códigos WMO)
+  const WMO = {
+    0: ['☀️', 'Despejado', '🌙'], 1: ['🌤️', 'Casi despejado', '🌙'], 2: ['⛅', 'Parcialmente nublado', '☁️'], 3: ['☁️', 'Nublado'],
+    45: ['🌫️', 'Niebla'], 48: ['🌫️', 'Niebla helada'], 51: ['🌦️', 'Llovizna débil'], 53: ['🌦️', 'Llovizna'], 55: ['🌧️', 'Llovizna intensa'],
+    56: ['🌧️', 'Llovizna helada'], 57: ['🌧️', 'Llovizna helada'], 61: ['🌦️', 'Lluvia débil'], 63: ['🌧️', 'Lluvia'], 65: ['🌧️', 'Lluvia fuerte'],
+    66: ['🌧️', 'Lluvia helada'], 67: ['🌧️', 'Lluvia helada'], 71: ['🌨️', 'Nieve débil'], 73: ['🌨️', 'Nieve'], 75: ['❄️', 'Nevada fuerte'],
+    77: ['🌨️', 'Granizo fino'], 80: ['🌦️', 'Chubascos'], 81: ['🌧️', 'Chubascos'], 82: ['⛈️', 'Chubascos fuertes'], 85: ['🌨️', 'Chubascos de nieve'],
+    86: ['❄️', 'Nieve fuerte'], 95: ['⛈️', 'Tormenta'], 96: ['⛈️', 'Tormenta con granizo'], 99: ['⛈️', 'Tormenta con granizo']
+  };
+  const wIcon = (code, isDay = 1) => { const w = WMO[code] || ['🌡️', '']; return !isDay && w[2] ? w[2] : w[0]; };
+  const wText = code => (WMO[code] || ['', '—'])[1];
+
+  // ------------------------------------------------------------ contenido del día
+  const QUESTIONS = [
+    '¿Qué ha sido lo mejor de tu día?', '¿Si pudieras tener un superpoder, cuál sería?', '¿Qué te ha hecho reír hoy?',
+    '¿A qué lugar del mundo te gustaría viajar juntos?', '¿Qué animal serías y por qué?', '¿Qué has aprendido hoy?',
+    '¿Cuál es tu recuerdo favorito de vacaciones?', '¿Qué harías con un día entero sin colegio ni trabajo?',
+    '¿Qué comida inventarías?', '¿A quién has ayudado hoy?', '¿Qué te gustaría aprender este año?',
+    '¿Cuál es la mejor película que hemos visto juntos?', '¿Qué te da miedo y cómo lo vencerías?', '¿Qué canción pondrías para bailar todos?',
+    'Si fueras invisible un día, ¿qué harías?', '¿Qué es lo más bonito que te han dicho?', '¿Qué cambiarías de nuestra casa?',
+    '¿Cuál es tu juego favorito y por qué?', '¿Qué profesión tendrías en otro planeta?', '¿Qué te hace sentir orgulloso/a?',
+    'Si tuvieras una máquina del tiempo, ¿a qué año irías?', '¿Cuál sería el plan perfecto para el domingo?', '¿Qué tradición familiar te gusta más?',
+    '¿Qué le dirías a tu yo de hace 5 años?', '¿Qué libro o cuento recomendarías?', '¿Cuál es tu lugar favorito de la casa?',
+    '¿Qué pequeña cosa te ha hecho feliz hoy?', '¿Qué deporte inventarías?', '¿Qué superhéroe sería nuestra familia?',
+    '¿Qué te gustaría que hiciéramos juntos este fin de semana?', '¿Cuál ha sido el momento más difícil del día?', '¿Qué agradeces hoy?'
+  ];
+  const QUOTES = [
+    ['La familia no es algo importante. Lo es todo.', 'Michael J. Fox'], ['Lo que se hace con amor, se hace bien.', 'Vincent van Gogh'],
+    ['Cada día es una nueva oportunidad para cambiar tu vida.', 'Anónimo'], ['La felicidad solo es real cuando se comparte.', 'Christopher McCandless'],
+    ['El hogar es donde el corazón está.', 'Plinio el Viejo'], ['Sé el cambio que quieres ver en el mundo.', 'Gandhi'],
+    ['No cuentes los días, haz que los días cuenten.', 'Muhammad Ali'], ['Juntos somos más.', 'Proverbio'],
+    ['La alegría está en la lucha, en el esfuerzo.', 'Gandhi'], ['El que lee mucho y anda mucho, ve mucho y sabe mucho.', 'Cervantes'],
+    ['Caminante, no hay camino, se hace camino al andar.', 'Antonio Machado'], ['Hoy es un buen día para tener un buen día.', 'Anónimo'],
+    ['Las pequeñas cosas son las más importantes.', 'Anónimo'], ['La risa es el sol que ahuyenta el invierno.', 'Victor Hugo'],
+    ['Si puedes soñarlo, puedes hacerlo.', 'Walt Disney'], ['Una sonrisa es la distancia más corta entre dos personas.', 'Victor Borge'],
+    ['El mejor momento del día es ahora.', 'Anónimo'], ['Quien tiene un amigo tiene un tesoro.', 'Refrán'],
+    ['Paso a paso se llega lejos.', 'Refrán'], ['Lo esencial es invisible a los ojos.', 'Antoine de Saint-Exupéry']
+  ];
+  const dayOfYear = (d = new Date()) => Math.floor((d - new Date(d.getFullYear(), 0, 0)) / 864e5);
+  const questionOfDay = () => QUESTIONS[(dayOfYear() * 7) % QUESTIONS.length];
+  const quoteOfDay = () => QUOTES[dayOfYear() % QUOTES.length];
+
+  const MOODS = ['😄', '🙂', '😐', '😴', '😢', '😠', '🤒', '🥳'];
+  const MOOD_LABEL = { '😄': 'Genial', '🙂': 'Bien', '😐': 'Normal', '😴': 'Cansado', '😢': 'Triste', '😠': 'Enfadado', '🤒': 'Malito', '🥳': '¡De fiesta!' };
+  const STATUSES = [
+    { id: 'home', label: 'En casa', emoji: '🏠', color: '#5cf2a5' },
+    { id: 'work', label: 'Trabajando', emoji: '💼', color: '#7ee0ff' },
+    { id: 'school', label: 'En el cole', emoji: '🎒', color: '#ffd166' },
+    { id: 'coming', label: 'De camino', emoji: '🚗', color: '#ffa94d' },
+    { id: 'out', label: 'Fuera', emoji: '🌍', color: '#c9a7ff' },
+    { id: 'sport', label: 'Deporte', emoji: '⚽', color: '#69db7c' },
+    { id: 'sleep', label: 'Durmiendo', emoji: '😴', color: '#748ffc' },
+    { id: 'busy', label: 'No molestar', emoji: '⛔', color: '#ff6b81' }
+  ];
+  const NOTE_COLORS = { yellow: '#ffe066', pink: '#ff9ec7', blue: '#8fd3ff', green: '#9ff0b5', purple: '#cdb4ff', orange: '#ffc078' };
+
+  /** Asistente: combina tiempo + agenda + listas para dar avisos útiles. */
+  function smartTips(state, weather) {
+    const tips = [];
+    const now = new Date();
+    const d = weather && weather.daily;
+    if (d && d.time) {
+      const i = Math.max(0, d.time.indexOf(ymd(now)));
+      const rain = d.precipitation_probability_max && d.precipitation_probability_max[i];
+      const tmin = d.temperature_2m_min && d.temperature_2m_min[i], tmax = d.temperature_2m_max && d.temperature_2m_max[i];
+      const uv = d.uv_index_max && d.uv_index_max[i];
+      if (rain >= 50) tips.push({ icon: '☔', text: `Hoy hay un ${rain}% de lluvia: ¡paraguas en la mochila!` });
+      if (tmin !== undefined && tmin <= 4) tips.push({ icon: '🧣', text: `Mínima de ${Math.round(tmin)}°: bufanda y abrigo.` });
+      if (tmax >= 31) tips.push({ icon: '🥤', text: `Llegaremos a ${Math.round(tmax)}°: agua, gorra y sombra.` });
+      if (uv >= 7) tips.push({ icon: '🧴', text: `Índice UV ${Math.round(uv)}: crema solar antes de salir.` });
+      const j = d.time.indexOf(ymd(addDays(now, 1)));
+      if (j > 0 && d.precipitation_probability_max[j] >= 60 && now.getHours() >= 17) tips.push({ icon: '🌧️', text: 'Mañana lloverá: dejad los chubasqueros preparados.' });
+    }
+    const tomorrow = startOfDay(addDays(now, 1));
+    const occ = occurrences(allEvents(state), tomorrow, addDays(tomorrow, 1)).filter(o => !o.allDay);
+    if (occ.length && occ[0].start.getHours() < 9 && now.getHours() >= 16) tips.push({ icon: '⏰', text: `Mañana se madruga: «${occ[0].ev.title}» a las ${hm(occ[0].start)}.` });
+    for (const m of state.members || []) {
+      if (!m.birthday) continue;
+      const b = parseLocal(m.birthday);
+      let next = new Date(now.getFullYear(), b.getMonth(), b.getDate());
+      if (next < startOfDay(now)) next = new Date(now.getFullYear() + 1, b.getMonth(), b.getDate());
+      const n = daysBetween(now, next);
+      if (n === 0) tips.push({ icon: '🎉', text: `¡Hoy es el cumple de ${m.name}! Felicidades ${m.emoji || ''}` });
+      else if (n > 0 && n <= 7) tips.push({ icon: '🎁', text: `El cumple de ${m.name} es en ${n} día${n > 1 ? 's' : ''}. ¿Regalo listo?` });
+    }
+    const pending = (state.shopping || []).filter(x => !x.done).length;
+    if (pending >= 8) tips.push({ icon: '🛒', text: `La lista de la compra ya tiene ${pending} cosas.` });
+    const t = ymd(now);
+    if ((state.capsules || []).some(c => c.openDate === t)) tips.push({ icon: '💌', text: '¡Hoy se abre una cápsula del tiempo!' });
+    const choresLeft = (state.chores || []).filter(c => !choreDone(c)).length;
+    if (choresLeft && now.getHours() >= 18) tips.push({ icon: '🧹', text: `Quedan ${choresLeft} tareas por hacer hoy.` });
+    if (!(state.meals || []).some(m => m.date === t) && now.getHours() >= 11 && now.getHours() < 21) tips.push({ icon: '🍲', text: '¿Qué cenamos hoy? El menú está vacío.' });
+    return tips;
+  }
+
+  function choreDone(c, now = new Date()) {
+    if (!c.lastDone) return false;
+    const last = parseLocal(c.lastDone);
+    if (c.freq === 'once') return true;
+    if (c.freq === 'weekly') return +startOfWeek(last) === +startOfWeek(now);
+    return c.lastDone === ymd(now);
+  }
+  function points(state, memberId) {
+    return (state.pointsLog || []).filter(p => p.memberId === memberId).reduce((a, p) => a + p.points, 0);
+  }
+  /** Racha: días seguidos (hasta hoy o ayer) con puntos ganados. */
+  function streak(state, memberId) {
+    const days = new Set((state.pointsLog || []).filter(p => p.memberId === memberId && p.points > 0).map(p => p.date));
+    let n = 0, d = new Date();
+    if (!days.has(ymd(d))) d = addDays(d, -1);
+    while (days.has(ymd(d))) { n++; d = addDays(d, -1); }
+    return n;
+  }
+
+  // ------------------------------------------------------------ sonidos (sin ficheros: Web Audio)
+  let actx = null;
+  function tone(freqs, { dur = 0.35, gap = 0.12, type = 'sine', vol = 0.25 } = {}) {
+    try {
+      actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+      if (actx.state === 'suspended') actx.resume();
+      let t = actx.currentTime + 0.02;
+      for (const f of freqs) {
+        const o = actx.createOscillator(), g = actx.createGain();
+        o.type = type; o.frequency.value = f;
+        g.gain.setValueAtTime(0, t);
+        g.gain.linearRampToValueAtTime(vol, t + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+        o.connect(g).connect(actx.destination);
+        o.start(t); o.stop(t + dur + 0.05);
+        t += gap;
+      }
+    } catch (e) { /* sin audio */ }
+  }
+  const SOUNDS = {
+    chime: () => tone([880, 1108.7, 1318.5], { dur: 1.2, gap: 0.18, vol: 0.22 }),
+    bell: () => tone([659.3, 523.3, 659.3, 523.3], { dur: 0.9, gap: 0.32, type: 'triangle', vol: 0.3 }),
+    pop: () => tone([660, 990], { dur: 0.18, gap: 0.07, vol: 0.18 }),
+    alarm: () => tone([988, 0, 988, 0, 988, 0, 1318], { dur: 0.2, gap: 0.22, type: 'square', vol: 0.12 }),
+    tada: () => tone([523.3, 659.3, 784, 1046.5], { dur: 0.5, gap: 0.1, type: 'triangle', vol: 0.22 })
+  };
+  const play = name => { if (FC.state && FC.state.settings && FC.state.settings.sound === false) return; (SOUNDS[name] || SOUNDS.pop)(); };
+
+  // ------------------------------------------------------------ toasts y confeti
+  function toast(text, kind = '') {
+    let host = document.getElementById('toasts');
+    if (!host) { host = document.createElement('div'); host.id = 'toasts'; document.body.appendChild(host); }
+    const t = document.createElement('div');
+    t.className = 'toast glass ' + kind;
+    t.textContent = text;
+    host.appendChild(t);
+    setTimeout(() => { t.classList.add('out'); setTimeout(() => t.remove(), 450); }, 3200);
+  }
+  function confetti(n = 60) {
+    const cols = ['#ff6b9a', '#ffd166', '#5cf2a5', '#7ee0ff', '#c9a7ff', '#ffa94d'];
+    const lite = document.documentElement.classList.contains('q-lite');
+    n = lite ? Math.min(n, 35) : n;
+    for (let i = 0; i < n; i++) {
+      const c = document.createElement('i');
+      c.className = 'confetti';
+      c.style.left = Math.random() * 100 + 'vw';
+      c.style.background = cols[i % cols.length];
+      c.style.setProperty('--dx', (Math.random() * 200 - 100) + 'px');
+      c.style.setProperty('--rot', (Math.random() * 1080 - 540) + 'deg');
+      c.style.animationDuration = 2.2 + Math.random() * 2 + 's';
+      c.style.animationDelay = Math.random() * 0.6 + 's';
+      document.body.appendChild(c);
+      setTimeout(() => c.remove(), 5200);
+    }
+  }
+
+  // ------------------------------------------------------------ conexión
+  const listeners = {};
+  const FC = {
+    state: null, weather: null, role: null, offset: 0, connected: false, ws: null,
+    token: localStorage.getItem('fc_token') || '',
+    on(t, fn) { (listeners[t] = listeners[t] || []).push(fn); return fn; },
+    emit(t, d) { (listeners[t] || []).forEach(fn => { try { fn(d); } catch (e) { console.error(e); } }); },
+    now() { return Date.now() + this.offset; },
+    send(msg) { if (this.ws && this.ws.readyState === 1) { this.ws.send(JSON.stringify(msg)); return true; } toast('Sin conexión con el calendario…', 'warn'); return false; },
+    add(col, item) { return this.send({ t: 'op', col, op: 'add', item }); },
+    update(col, id, patch) { return this.send({ t: 'op', col, op: 'update', id, patch }); },
+    remove(col, id) { return this.send({ t: 'op', col, op: 'remove', id }); },
+    merge(col, patch) { return this.send({ t: 'op', col, op: 'merge', patch }); },
+    act(a, data = {}) { return this.send(Object.assign({ t: 'act', a }, data)); },
+    member(id) { return (this.state && this.state.members || []).find(m => m.id === id); },
+    connect(role) {
+      this.role = role;
+      let delay = 800;
+      const open = () => {
+        const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+        const ws = new WebSocket(`${proto}://${location.host}/ws?role=${role}${this.token ? '&token=' + encodeURIComponent(this.token) : ''}`);
+        this.ws = ws;
+        ws.onopen = () => { delay = 800; };
+        ws.onmessage = e => {
+          let m; try { m = JSON.parse(e.data); } catch (_) { return; }
+          if (m.t === 'hello') {
+            this.state = m.state; this.weather = m.weather; this.offset = m.serverTime - Date.now();
+            this.connected = true; this.emit('connected', m); this.emit('change', '*');
+          } else if (m.t === 'col') {
+            if (this.state) { this.state[m.col] = m.value; this.emit('change', m.col); }
+          } else if (m.t === 'weather') {
+            this.weather = m.weather; this.emit('change', 'weather');
+          } else if (m.t === 'toast') {
+            toast(m.text, m.kind);
+          } else this.emit(m.t, m);
+        };
+        ws.onclose = ev => {
+          const was = this.connected;
+          this.connected = false;
+          if (was) this.emit('disconnected');
+          setTimeout(open, delay);
+          delay = Math.min(delay * 1.7, 15000);
+        };
+      };
+      open();
+    }
+  };
+
+  window.FC = FC;
+  Object.assign(FC, {
+    html, raw, esc, $, $$, uid, pad, ymd, hm, localStr, parseLocal, addDays, startOfDay, sameDay, daysBetween, startOfWeek, fmt, cap,
+    DAYS, DAYS_SHORT, MONTHS, relDay, inWords, ago, mmss, occurrences, allEvents, eventTitle, wIcon, wText,
+    questionOfDay, quoteOfDay, MOODS, MOOD_LABEL, STATUSES, NOTE_COLORS, smartTips, choreDone, points, streak,
+    play, toast, confetti, dayOfYear
+  });
+})();
