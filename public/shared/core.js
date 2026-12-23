@@ -134,7 +134,7 @@
         }
       }
     }
-    out.sort((a, b) => (b.allDay - a.allDay) || (a.start - b.start));
+    out.sort((a, b) => (startOfDay(a.start) - startOfDay(b.start)) || (b.allDay - a.allDay) || (a.start - b.start));
     return out;
   }
 
@@ -304,7 +304,7 @@
     let host = document.getElementById('toasts');
     if (!host) { host = document.createElement('div'); host.id = 'toasts'; document.body.appendChild(host); }
     const t = document.createElement('div');
-    t.className = 'toast glass ' + kind;
+    t.className = 'toast glass no-refract ' + kind;
     t.textContent = text;
     host.appendChild(t);
     setTimeout(() => { t.classList.add('out'); setTimeout(() => t.remove(), 450); }, 3200);

@@ -53,7 +53,7 @@ body { overflow: hidden; }
 .emojis button.on { background: rgba(126,224,255,.4); transform: scale(1.1); box-shadow: 0 0 0 2px #fff; }
 
 /* Sheets inferiores */
-.sheet-scrim { position: fixed; inset: 0; background: rgba(3,5,15,.5); z-index: 500; animation: fade .3s both; display: flex; align-items: flex-end; }
+.sheet-scrim { position: fixed; inset: 0; background: rgba(3,5,15,.5); z-index: 500; animation: scrimIn .3s both; display: flex; align-items: flex-end; }
 .sheet { width: 100%; max-height: 92dvh; overflow-y: auto; border-radius: 1.8rem 1.8rem 0 0; padding: 1rem 1.1rem calc(env(safe-area-inset-bottom) + 1.4rem); display: flex; flex-direction: column; gap: .85rem; animation: sheetIn .5s var(--spring) both; --tint: rgba(20, 26, 60, .55); }
 html.q-lite .sheet { --tint: rgba(20, 26, 60, .82); }
 @keyframes sheetIn { from { transform: translateY(100%); } }

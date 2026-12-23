@@ -201,7 +201,9 @@ label.field > * { color: var(--text); font-weight: 400; }
 @keyframes toastIn { from { opacity: 0; transform: translateY(-20px) scale(.9); } }
 @keyframes toastOut { to { opacity: 0; transform: translateY(-14px) scale(.96); } }
 
-.scrim { position: fixed; inset: 0; background: rgba(4, 6, 18, .45); z-index: 8000; display: grid; place-items: center; animation: fade .3s both; }
+.scrim { position: fixed; inset: 0; background: rgba(4, 6, 18, .45); z-index: 8000; display: grid; place-items: center; animation: scrimIn .3s both; }
+/* Solo se anima el color: animar la opacidad impediría que el vidrio de encima desenfoque la página */
+@keyframes scrimIn { from { background-color: rgba(4, 6, 18, 0); } }
 @keyframes fade { from { opacity: 0; } }
 @keyframes pop { from { opacity: 0; transform: scale(.85); } }
 @keyframes rise { from { opacity: 0; transform: translateY(24px); } }

@@ -501,7 +501,7 @@
     wake();
     const prev = anns.get(a.id); if (prev) prev.el.close();
     const from = mem(a.from);
-    const el = showOverlay(html`<div class="announce glass strong"><div class="e">${a.emoji}</div><h1>${a.text}</h1>
+    const el = showOverlay(html`<div class="announce glass strong no-refract"><div class="e">${a.emoji}</div><h1>${a.text}</h1>
       <div class="from">${from ? `${from.emoji || ''} ${from.name} · ` : ''}${hm(new Date(a.ts))}</div>
       ${a.rsvp ? html`<div class="answers" id="ans-${a.id}"></div><div class="faint">Responde desde el móvil</div>` : ''}
       <button class="btn glass press" data-close>Cerrar</button></div>`, { timeout: 120000, onClose: () => anns.delete(a.id) });
@@ -522,7 +522,7 @@
   // Ruleta de decisiones
   function showWheel(m) {
     wake();
-    const el = showOverlay(html`<div class="wheel-box glass strong"><h1>🎡 ${m.title}</h1><div class="wheel-wrap"><canvas width="680" height="680"></canvas><div class="needle">🔻</div></div><div class="wheel-result"></div></div>`, { timeout: 30000 });
+    const el = showOverlay(html`<div class="wheel-box glass strong no-refract"><h1>🎡 ${m.title}</h1><div class="wheel-wrap"><canvas width="680" height="680"></canvas><div class="needle">🔻</div></div><div class="wheel-result"></div></div>`, { timeout: 30000 });
     const cv = $('canvas', el), ctx = cv.getContext('2d');
     const n = m.options.length, R = 340, cols = ['#ff6b9a', '#7ee0ff', '#ffd166', '#5cf2a5', '#c9a7ff', '#ffa94d', '#74c0fc', '#f783ac'];
     const seg = Math.PI * 2 / n;
@@ -576,7 +576,7 @@
         let n = 0;
         const iv = setInterval(() => { if (!alarmEl || n++ > 20) return clearInterval(iv); FC.play('alarm'); }, 3000);
         FC.play('alarm');
-        alarmEl = showOverlay(html`<div class="alarm glass strong"><div class="e">⏰</div><h1>${t.label}</h1><p class="muted">¡El temporizador ha terminado!</p><button class="btn glass press primary" data-close>Vale 👍</button></div>`,
+        alarmEl = showOverlay(html`<div class="alarm glass strong no-refract"><div class="e">⏰</div><h1>${t.label}</h1><p class="muted">¡El temporizador ha terminado!</p><button class="btn glass press primary" data-close>Vale 👍</button></div>`,
           { timeout: 90000, onClose: () => { clearInterval(iv); alarmEl = null; FC.remove('timers', t.id); } });
       }
     }
@@ -598,7 +598,7 @@
         wake();
         FC.play('chime');
         const who = (o.ev.memberIds || []).map(mem).filter(Boolean).map(m => m.emoji + ' ' + m.name).join(', ');
-        showOverlay(html`<div class="announce glass strong"><div class="e">${o.ev.emoji || '🔔'}</div><h1>${o.ev.title}</h1>
+        showOverlay(html`<div class="announce glass strong no-refract"><div class="e">${o.ev.emoji || '🔔'}</div><h1>${o.ev.title}</h1>
           <div class="from">${rem > 0 ? inWords(o.start - now) : 'Ahora'} · ${hm(o.start)}${o.ev.location ? ' · 📍 ' + o.ev.location : ''}</div>
           ${who ? html`<div class="from">${who}</div>` : ''}<button class="btn glass press" data-close>Entendido</button></div>`, { timeout: 60000 });
       }
@@ -730,7 +730,7 @@
   });
 
   function pickMember(title, cb) {
-    const el = showOverlay(html`<div class="ev-detail glass strong"><h1>${title}</h1><div class="row wrap">${(S().members || []).map(m => html`<button class="btn glass press" data-pick="${m.id}">${avatar(m, 'sm')} ${m.name}</button>`)}</div><button class="btn glass press" data-close>Cancelar</button></div>`);
+    const el = showOverlay(html`<div class="ev-detail glass strong no-refract"><h1>${title}</h1><div class="row wrap">${(S().members || []).map(m => html`<button class="btn glass press" data-pick="${m.id}">${avatar(m, 'sm')} ${m.name}</button>`)}</div><button class="btn glass press" data-close>Cancelar</button></div>`);
     el.addEventListener('click', e => { const b = e.target.closest('[data-pick]'); if (b) { cb(b.dataset.pick); el.close(); } });
   }
 
@@ -738,7 +738,7 @@
     const o = occIndex.get(key); if (!o) return;
     const ev = o.ev, who = (ev.memberIds || []).map(mem).filter(Boolean);
     const rep = { daily: 'Cada día', weekly: 'Cada semana', monthly: 'Cada mes', yearly: 'Cada año' }[(ev.repeat || {}).freq];
-    showOverlay(html`<div class="ev-detail glass strong" style="box-shadow: inset 6px 0 0 ${evColor(ev)}">
+    showOverlay(html`<div class="ev-detail glass strong no-refract" style="box-shadow: inset 6px 0 0 ${evColor(ev)}">
       <div class="tag">${ev.external ? '📥 ' + ev.external : ev.kind === 'birthday' ? '🎂 Cumpleaños' : 'Evento'}</div>
       <h1>${ev.emoji || ''} ${eventTitle(o)}</h1>
       <div class="muted" style="font-size:1.2rem">🗓️ ${cap(fmt(o.start, { weekday: 'long', day: 'numeric', month: 'long' }))}${o.allDay ? ' · todo el día' : ` · ${hm(o.start)} – ${hm(o.end)}`}</div>

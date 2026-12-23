@@ -8,6 +8,26 @@ Un calendario familiar para una pantalla en casa (pensado para **Raspberry Pi 3*
 
 Sin build, sin bases de datos nativas, solo 2 dependencias (`ws` y `qrcode-svg`). Los datos se guardan en `data/db.json`.
 
+![Pantalla de inicio del calendario](docs/img/pantalla-inicio.jpg)
+
+## 📸 Cómo se ve
+
+**La pantalla** (1080p horizontal, en la Raspberry):
+
+| | |
+|---|---|
+| ![Calendario mensual](docs/img/pantalla-calendario.jpg) Calendario: vista de mes | ![Vista de semana](docs/img/pantalla-semana.jpg) Vista de semana |
+| ![Pizarra](docs/img/pantalla-pizarra.jpg) Pizarra mágica (dibujada desde el móvil) | ![Muro de notas](docs/img/pantalla-notas.jpg) Muro de notas |
+| ![Hogar](docs/img/pantalla-hogar.jpg) Compra, tareas y menú semanal | ![Familia](docs/img/pantalla-familia.jpg) Familia: estados, ánimo, estrellas y rutinas |
+| ![Más](docs/img/pantalla-mas.jpg) Votaciones, cuentas atrás, cápsula del tiempo y QR | ![Aviso](docs/img/pantalla-aviso.jpg) «¡A cenar!» con las respuestas de los móviles |
+| ![Ruleta](docs/img/pantalla-ruleta.jpg) Ruleta de decisiones | ![Modo Raspberry Pi](docs/img/pantalla-inicio-pi.jpg) Calidad «ligera», la que usa la Pi 3 |
+
+**El mando en el móvil:**
+
+![Mando, agenda, pizarra y lista de la compra en el móvil](docs/img/movil.jpg)
+
+<sub>Capturas con datos de ejemplo. Salvo la de la Pi, están en calidad «ultra» (refracción líquida).</sub>
+
 ---
 
 ## ✨ El efecto Liquid Glass
@@ -131,6 +151,7 @@ server/ics.js        importador ICS (RRULE, EXDATE, día completo, zonas horaria
 public/shared/       glass.js (motor Liquid Glass), core.js (sync, fechas, recurrencias), board.js (pizarra), ui.css
 public/display/      la pantalla de la Pi
 public/remote/       el mando del móvil
+docs/img/            capturas de este README
 scripts/             instalador, control (calendario.sh) y lanzador kiosco
 ```
 
