@@ -72,15 +72,43 @@ git clone https://github.com/nrpp/family-calendar.git
 cd family-calendar && bash scripts/install-pi.sh --gpu
 ```
 
+El instalador pone Node.js y Chromium, crea el servicio del servidor y (con `--gpu`) reserva 128 MB para la GPU.
+**Te pregunta qué quieres que arranque solo al encender**:
+
+| Opción | Qué pasa al encender |
+|---|---|
+| `--arranque=no` | Nada. Lo inicias tú cuando quieras (ideal si usas **MagicMirror** u otra cosa en la pantalla) |
+| `--arranque=servidor` | Solo el servidor: el mando del móvil funciona, pero la pantalla no cambia |
+| `--arranque=todo` | Servidor + calendario a pantalla completa |
+
+Si detecta MagicMirror, por defecto no toca el arranque. Puedes cambiarlo cuando quieras:
+
 ```bash
-sudo reboot
+bash scripts/calendario.sh estado
 ```
 
-El instalador pone Node.js y Chromium, crea un servicio que arranca el servidor al encender, abre la pantalla
-en modo kiosco, desactiva el apagado de pantalla y (con `--gpu`) reserva 128 MB para la GPU.
+```bash
+bash scripts/calendario.sh iniciar
+```
 
-Al arrancar verás la pantalla. Ve a **Más → Conecta tu móvil** y escanea el QR (ya lleva el PIN).
-El PIN también aparece en el registro: `journalctl -u family-calendar`.
+```bash
+bash scripts/calendario.sh parar
+```
+
+```bash
+bash scripts/calendario.sh arranque si todo
+```
+
+```bash
+bash scripts/calendario.sh arranque no todo
+```
+
+(en lugar de `todo` puedes poner `servidor` o `pantalla`). Si activas el arranque de la pantalla del calendario,
+desactiva el de MagicMirror para que no se peleen por la pantalla (p. ej. `pm2 delete MagicMirror && pm2 save`).
+El calendario usa el puerto 3000, así que no choca con MagicMirror (8080).
+
+Con la pantalla abierta, ve a **Más → Conecta tu móvil** y escanea el QR (ya lleva el PIN).
+El instalador también te dice la dirección del mando y el PIN.
 
 ### Probar en un ordenador
 
@@ -103,7 +131,7 @@ server/ics.js        importador ICS (RRULE, EXDATE, día completo, zonas horaria
 public/shared/       glass.js (motor Liquid Glass), core.js (sync, fechas, recurrencias), board.js (pizarra), ui.css
 public/display/      la pantalla de la Pi
 public/remote/       el mando del móvil
-scripts/             instalador y lanzador kiosco
+scripts/             instalador, control (calendario.sh) y lanzador kiosco
 ```
 
 Variables de entorno: `PORT` (por defecto 3000) y `FC_DATA_DIR` (carpeta de datos).
