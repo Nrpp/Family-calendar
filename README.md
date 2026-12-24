@@ -72,7 +72,8 @@ Se cambia en el móvil: *Más → Ajustes → Aspecto → Fondo*. La calidad se 
 16. 🚦 **¿Dónde está cada uno?**: estados (en casa, de camino, en el cole…) con mensaje ("llego en 10 min").
 17. 🗳️ **Votaciones familiares** con resultados en vivo.
 18. ⏳ **Cuentas atrás** para viajes, vacaciones o fiestas.
-19. 🎂 **Cumpleaños automáticos** con la edad que se cumple.
+19. 🎂 **Cumpleaños**: los de la familia salen solos, y en *Agenda → 🎂 Cumpleaños* añades los de abuelos y amigos
+    (cada año, con la edad que cumplen si pones el año de nacimiento) y ves cuánto falta para cada uno.
 20. 🫙 **Tarro de gratitud**.
 21. 💬 **Pregunta del día** para la cena y frase del día.
 22. 🖼️ **Álbum y salvapantallas de fotos** (efecto Ken Burns) subidas desde el móvil, o de **una carpeta del USB**

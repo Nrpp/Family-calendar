@@ -183,7 +183,7 @@
   }
   function eventTitle(o) {
     const ev = o.ev;
-    if (ev.kind === 'birthday') {
+    if (ev.birthYear) {
       const age = o.start.getFullYear() - ev.birthYear;
       return `${ev.title}${age > 0 && age < 130 ? ` (${age})` : ''}`;
     }

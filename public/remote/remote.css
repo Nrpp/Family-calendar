@@ -239,3 +239,14 @@ html.q-balanced #page .glass .glass, html.q-ultra #page .glass .glass { backgrou
 .wz-manual p { font-size: .85rem; }
 .wz-done { text-align: center; }
 .wz-big { font-size: 3rem; animation: ring 1s ease-out; }
+
+/* Cumpleaños */
+.bday-box { display: flex; flex-direction: column; gap: .5rem; }
+.bday-hint { font-size: .85rem; padding: .6rem .8rem; border-radius: .9rem; background: linear-gradient(135deg, rgba(255,105,180,.14), rgba(255,209,102,.18)); }
+.bday-item { gap: .8rem; }
+.bday-date { display: flex; flex-direction: column; align-items: center; justify-content: center; width: 3rem; height: 3rem; border-radius: .9rem; flex: none;
+  background: linear-gradient(160deg, #ff8fb1, #ffb86b); color: #fff; box-shadow: 0 4px 12px rgba(255,120,150,.3); line-height: 1; }
+.bday-date b { font-size: 1.25rem; }
+.bday-date small { font-size: .65rem; text-transform: uppercase; font-weight: 700; }
+.bday-cake { font-size: 1.6rem; }
+.bday-item.today { box-shadow: inset 0 0 0 2px #ff8fb1, 0 0 18px rgba(255,143,177,.35); }

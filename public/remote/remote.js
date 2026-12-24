@@ -192,9 +192,29 @@
 
     agenda() {
       const st = S(), now = new Date(), from = startOfDay(now);
+      const segs = html`<div class="seg seg3"><button class="${sub.agenda !== 'cumples' ? 'on' : ''}" data-sub="agenda|">📅 Próximos</button><button class="${sub.agenda === 'cumples' ? 'on' : ''}" data-sub="agenda|cumples">🎂 Cumpleaños</button></div>`;
+      if (sub.agenda === 'cumples') {
+        // Cada cumpleaños una vez: el próximo de los siguientes 12 meses
+        const seen = new Set();
+        const list = occurrences(allEvents(st), from, addDays(from, 366)).filter(o => FC.typeOf(o.ev) === 'cumple').filter(o => !seen.has(o.ev.id) && seen.add(o.ev.id));
+        let lastM = '';
+        return html`${segs}<button class="btn glass press primary block" data-act="bday-new">🎂 Añadir cumpleaños</button>
+          <section class="sec glass">${list.length ? list.map(o => {
+            const days = Math.round((startOfDay(o.start) - from) / 864e5);
+            const mk = fmt(o.start, { month: 'long', year: 'numeric' });
+            const head = mk !== lastM ? html`<div class="tag" style="margin-top:.4rem">${cap(mk)}</div>` : ''; lastM = mk;
+            const age = o.ev.birthYear ? o.start.getFullYear() - o.ev.birthYear : 0;
+            const who = (o.ev.memberIds || []).map(mem).filter(Boolean)[0];
+            const name = o.ev.title.replace(/^cumple(años)?\s+de\s+/i, '');
+            return html`${head}<div class="item bday-item press ${days === 0 ? 'today' : ''}" data-edit="${o.ev.id}">
+              <span class="bday-date"><b>${o.start.getDate()}</b><small>${fmt(o.start, { month: 'short' })}</small></span>
+              <span class="grow"><span class="t">${who ? who.emoji + ' ' : ''}${name}</span><br><small>${age > 0 && age < 130 ? `Cumple ${age} · ` : ''}${days === 0 ? '🎉 ¡Es hoy!' : days === 1 ? 'Mañana' : `Faltan ${days} días`}${o.ev.external ? ' · 📥 ' + o.ev.external : ''}</small></span>
+              <span class="bday-cake">${days === 0 ? '🥳' : o.ev.emoji || '🎂'}</span></div>`;
+          }) : html`<div class="empty">Aún no hay cumpleaños. Añade los de la familia en Ajustes o pulsa «Añadir cumpleaños».</div>`}</section>`;
+      }
       const occ = occurrences(allEvents(st), from, addDays(from, 45));
       let last = '';
-      return html`<button class="btn glass press primary block" data-act="event-new">＋ Nuevo evento</button>
+      return html`${segs}<button class="btn glass press primary block" data-act="event-new">＋ Nuevo evento</button>
       <section class="sec glass">${occ.length ? occ.map(o => {
         const k = ymd(o.start < from ? from : o.start);
         const head = k !== last ? html`<div class="row" style="margin-top:.4rem"><div class="tag grow">${relDay(parseLocal(k), now)} · ${fmt(parseLocal(k), { day: 'numeric', month: 'short' })}</div><button class="btn sm glass press" data-showday="${k}">📺</button></div>` : '';
@@ -566,21 +586,24 @@
   }
   const memberChips = (name, selected = [], type = 'checkbox') => html`<div class="mchips">${(S().members || []).map(m => html`<label class="mchip" style="--c:${safeColor(m.color)}"><input type="${type}" name="${name}" value="${m.id}" ${selected.includes(m.id) ? 'checked' : ''}><span>${m.emoji} ${m.name}</span></label>`)}</div>`;
 
-  function eventSheet(ev) {
+  function eventSheet(ev, preset) {
     const isNew = !ev;
     const now = new Date(); now.setMinutes(0); now.setHours(now.getHours() + 1);
+    if (!ev && preset === 'cumple') ev = { title: '', type: 'cumple', start: ymd(now), end: ymd(now), allDay: true, memberIds: [], repeat: { freq: 'yearly', interval: 1 }, reminderMin: -1, emoji: '' };
     ev = ev || { title: '', start: FC.localStr(now), end: FC.localStr(new Date(+now + 3600e3)), allDay: false, memberIds: [me], location: '', notes: '', repeat: { freq: 'none' }, reminderMin: 10, emoji: '' };
     const s = parseLocal(ev.start), e = parseLocal(ev.end) || s;
     const r = ev.repeat || { freq: 'none' };
     sheet(html`<h2>${isNew ? 'Nuevo evento' : 'Editar evento'}</h2><form class="col">
       <div class="row"><input name="emoji" type="text" value="${ev.emoji || ''}" placeholder="🙂" maxlength="4" style="width:4rem;text-align:center"><input name="title" type="text" value="${ev.title}" placeholder="Título" required></div>
       <div class="tag">¿De qué tipo es?</div>${typeChips(ev.type || 'evento')}
-      <div class="row"><span class="grow">Todo el día</span><label class="switch"><input type="checkbox" name="allDay" ${ev.allDay ? 'checked' : ''}><span></span></label></div>
-      <div class="grid2"><label class="field">Fecha<input name="date" type="date" value="${ymd(s)}" required></label><label class="field">Hasta el día<input name="endDate" type="date" value="${ymd(e)}"></label></div>
+      <div class="bday-box ${ev.type === 'cumple' ? '' : 'hidden'}"><div class="bday-hint">🎂 Se repite cada año y es de todo el día. Pon el año en que nació para ver los años que cumple.</div>
+        <label class="field">Año de nacimiento (opcional)<input name="birthYear" type="number" inputmode="numeric" min="1900" max="${new Date().getFullYear()}" value="${ev.birthYear || ''}" placeholder="Ej: 1958"></label></div>
+      <div class="row bday-off"><span class="grow">Todo el día</span><label class="switch"><input type="checkbox" name="allDay" ${ev.allDay ? 'checked' : ''}><span></span></label></div>
+      <div class="grid2"><label class="field">Fecha<input name="date" type="date" value="${ymd(s)}" required></label><label class="field bday-off">Hasta el día<input name="endDate" type="date" value="${ymd(e)}"></label></div>
       <div class="grid2 times"><label class="field">Empieza<input name="time" type="time" value="${hm(s)}"></label><label class="field">Termina<input name="endTime" type="time" value="${hm(e)}"></label></div>
       <div class="tag">¿Para quién?</div>${memberChips('m', ev.memberIds || [])}
-      <input name="location" type="text" value="${ev.location || ''}" placeholder="📍 Lugar">
-      <div class="grid2"><label class="field">Repetir<select name="freq">${[['none', 'No se repite'], ['daily', 'Cada día'], ['weekly', 'Cada semana'], ['monthly', 'Cada mes'], ['yearly', 'Cada año']].map(([k, l]) => html`<option value="${k}" ${r.freq === k ? 'selected' : ''}>${l}</option>`)}</select></label>
+      <input name="location" class="bday-off" type="text" value="${ev.location || ''}" placeholder="📍 Lugar">
+      <div class="grid2 bday-off"><label class="field">Repetir<select name="freq">${[['none', 'No se repite'], ['daily', 'Cada día'], ['weekly', 'Cada semana'], ['monthly', 'Cada mes'], ['yearly', 'Cada año']].map(([k, l]) => html`<option value="${k}" ${r.freq === k ? 'selected' : ''}>${l}</option>`)}</select></label>
         <label class="field">Aviso<select name="reminder">${[[-1, 'Sin aviso'], [0, 'Al empezar'], [5, '5 min antes'], [10, '10 min antes'], [15, '15 min antes'], [30, '30 min antes'], [60, '1 hora antes'], [1440, '1 día antes']].map(([k, l]) => html`<option value="${k}" ${(ev.reminderMin ?? 10) === k ? 'selected' : ''}>${l}</option>`)}</select></label></div>
       <div class="weekly ${r.freq === 'weekly' ? '' : 'hidden'}"><div class="mchips">${[1, 2, 3, 4, 5, 6, 0].map(d => html`<label class="mchip"><input type="checkbox" name="byday" value="${d}" ${(r.byday || [s.getDay()]).includes(d) ? 'checked' : ''}><span>${cap(DAYS_SHORT[d])}</span></label>`)}</div></div>
       <label class="field repeat-until ${r.freq === 'none' ? 'hidden' : ''}">Repetir hasta (opcional)<input name="until" type="date" value="${r.until || ''}"></label>
@@ -599,20 +622,32 @@
         end = `${ed}T${fd.get('endTime') || fd.get('time')}`;
         if (end <= start) end = FC.localStr(new Date(+parseLocal(start) + 3600e3));
       }
-      const freq = fd.get('freq');
+      const isBday = fd.get('type') === 'cumple';
+      const freq = isBday ? 'yearly' : fd.get('freq');
       const repeat = { freq, interval: 1 };
       if (freq === 'weekly') repeat.byday = fd.getAll('byday').map(Number);
       if (freq !== 'none' && fd.get('until')) repeat.until = fd.get('until');
-      const item = { title: fd.get('title').trim(), emoji: fd.get('emoji').trim(), type: fd.get('type') || 'evento', start, end, allDay, memberIds: fd.getAll('m'), location: fd.get('location').trim(), notes: fd.get('notes').trim(), repeat, reminderMin: +fd.get('reminder'), by: me };
+      if (isBday) { start = date; end = date; }
+      let title = fd.get('title').trim();
+      if (isBday && !/^cumple/i.test(title)) title = 'Cumple de ' + title;
+      const by = +fd.get('birthYear');
+      const item = { title, emoji: fd.get('emoji').trim(), type: fd.get('type') || 'evento', birthYear: isBday && by > 1900 && by <= new Date().getFullYear() ? by : null, start, end, allDay: allDay || isBday, memberIds: fd.getAll('m'), location: fd.get('location').trim(), notes: fd.get('notes').trim(), repeat, reminderMin: +fd.get('reminder'), by: me };
       if (isNew) FC.add('events', item); else FC.update('events', ev.id, Object.assign(item, { repeat: null })) && FC.update('events', ev.id, { repeat });
-      toast(isNew ? 'Evento creado 📅' : 'Evento guardado');
+      toast(isBday ? (isNew ? 'Cumpleaños guardado 🎂' : 'Cumpleaños guardado') : isNew ? 'Evento creado 📅' : 'Evento guardado');
     },
     (host, close) => {
       const f = $('form', host);
       const sync = () => {
+        const bday = (f.querySelector('input[name="type"]:checked') || {}).value === 'cumple';
+        if (bday) { f.allDay.checked = true; f.freq.value = 'yearly'; }
+        $('.bday-box', host).classList.toggle('hidden', !bday);
+        f.title.placeholder = bday ? '¿De quién? (ej: la abuela Carmen)' : 'Título';
+        $$('.bday-off', host).forEach(x => x.classList.toggle('hidden', bday));
         $('.times', host).classList.toggle('hidden', f.allDay.checked);
         $('.weekly', host).classList.toggle('hidden', f.freq.value !== 'weekly');
-        $('.repeat-until', host).classList.toggle('hidden', f.freq.value === 'none');
+        $('.repeat-until', host).classList.toggle('hidden', f.freq.value === 'none' || bday);
+        $('h2', host).textContent = bday ? (isNew ? '🎂 Nuevo cumpleaños' : '🎂 Editar cumpleaños') : (isNew ? 'Nuevo evento' : 'Editar evento');
+        $('button.primary', host).textContent = isNew ? (bday ? 'Guardar cumpleaños' : 'Crear evento') : 'Guardar';
       };
       f.addEventListener('change', sync); sync();
       f.date.addEventListener('change', () => { if (!f.endDate.value || f.endDate.value < f.date.value) f.endDate.value = f.date.value; });
@@ -623,7 +658,7 @@
 
   // Chips de tipo de evento, con «＋ Personalizado» para crear uno nuevo al vuelo
   function typeChips(sel, name = 'type') {
-    return html`<div class="mchips type-chips">${FC.eventTypes(S()).filter(t => t.id !== 'cumple' || sel === 'cumple').map(t => html`<label class="mchip"><input type="radio" name="${name}" value="${t.id}" ${t.id === sel ? 'checked' : ''}><span>${t.emoji} ${t.name}</span></label>`)}
+    return html`<div class="mchips type-chips">${FC.eventTypes(S()).map(t => html`<label class="mchip"><input type="radio" name="${name}" value="${t.id}" ${t.id === sel ? 'checked' : ''}><span>${t.emoji} ${t.name}</span></label>`)}
       <button type="button" class="mchip-add" data-newtype="${name}">＋ Personalizado</button></div>`;
   }
   function newCustomType(btn) {
@@ -976,7 +1011,7 @@
     else if (d.timer) { FC.act('timerAdd', { seconds: +d.timer * 60, label: `${d.timer} min`, by: me }); toast(`Temporizador de ${d.timer} min ⏲️`); }
     else if (d.mood) { FC.act('mood', { memberId: me, mood: d.mood }); FC.play('pop'); }
     else if (d.del) { const [col, id] = d.del.split('|'); FC.remove(col, id); }
-    else if (d.edit) { const ev = (st.events || []).find(x => x.id === d.edit); if (ev) eventSheet(ev); else toast('Este evento viene de un calendario externo o es automático'); }
+    else if (d.edit) { const ev = (st.events || []).find(x => x.id === d.edit); if (ev) eventSheet(ev); else toast(String(d.edit).startsWith('bday-') ? 'Es el cumple de alguien de la familia: se cambia en Ajustes → Familia' : 'Este evento viene de un calendario externo o es automático'); }
     else if (d.pin) { const n = st.notes.find(x => x.id === d.pin); if (n) FC.update('notes', n.id, { pinned: !n.pinned }); }
     else if (d.react) FC.act('react', { id: d.react, emoji: '❤️' });
     else if (d.sub) { const [k, v] = d.sub.split('|'); sub[k] = v; $('#page').scrollTop = 0; render(); }
@@ -1023,6 +1058,7 @@
   const ACTIONS = {
     'member-new': () => memberSheet(),
     'event-new': () => eventSheet(),
+    'bday-new': () => eventSheet(null, 'cumple'),
     'note-new': () => noteSheet(false),
     'note-draw': () => noteSheet(true),
     'chore-new': () => choreSheet(),
