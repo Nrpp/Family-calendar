@@ -103,7 +103,14 @@ function createTv({ store, port, log = () => {} }) {
   const launchMsg = (url, L) => ({ method: 'ms.channel.emit', params: { event: 'ed.apps.launch', to: 'host', data: { appId: L.appId, action_type: L.type, metaTag: url } } });
   let seenAt = 0, seenFor = '';
   const markSeen = aId => { seenAt = Date.now(); if (aId) seenFor = aId; };
-  async function openPage(ip, url, aId) {
+  let opening = null;
+  function openPage(ip, url, aId) {
+    if (opening) return opening;
+    opening = openPage1(ip, url, aId).finally(() => { opening = null; });
+    return opening;
+  }
+  async function openPage1(ip, url, aId) {
+    live.diag = [];
     const c = cfg() || {};
     const order = LAUNCHERS.slice().sort((a, b) => (b.id === c.launcher) - (a.id === c.launcher));
     const seen = async (t0, n) => { for (let i = 0; i < n; i++) { await new Promise(res => setTimeout(res, 500)); if (seenFor === aId && seenAt >= t0) return true; } return false; };
@@ -121,7 +128,7 @@ function createTv({ store, port, log = () => {} }) {
     }
     // Último recurso: abrir el navegador sin dirección (vuelve a la última página que tuviera abierta)
     for (const id of ['org.tizen.browser', '3201907018807']) {
-      const t0 = Date.now(), r = await req('POST', `http://${ip}:${P_INFO}/api/v2/applications/${id}`);
+      const t0 = Date.now(), r = await req('POST', `http://${ip}:${P_INFO}/api/v2/applications/${id}`, 10000);
       diag(`Abrir el navegador ${id} tal cual: ${r.status || 'sin respuesta'}`, r.status === 200 ? null : false);
       if (r.status === 200 && await seen(t0, 16)) { diag('¡La página se ha abierto en la tele!', true); return { ok: true }; }
     }
@@ -234,7 +241,7 @@ function createTv({ store, port, log = () => {} }) {
   return {
     snapshot, scan, pair, forget, show, dismiss, key, pageUrl, markSeen, short,
     current: () => live.current,
-    test: () => { live.diag = []; return show({ id: 'test-' + Date.now(), emoji: '📺', text: '¡Hola desde el calendario!', from: '', ts: Date.now(), answers: {}, tv: true }, { force: true }); },
+    test: () => { return show({ id: 'test-' + Date.now(), emoji: '📺', text: '¡Hola desde el calendario!', from: '', ts: Date.now(), answers: {}, tv: true }, { force: true }); },
     on: async () => { live.busy = 'on'; onChange(); const ok = await turnOn(); live.busy = ''; live.power = ok ? 'on' : live.power; if (!ok) live.error = 'No he podido encenderla. Activa «Encender con el móvil» en sus ajustes de red.'; onChange(); },
     off: async () => { await turnOff(); live.power = 'standby'; onChange(); },
     set: patch => { const c = cfg(); if (!c) return; if ('host' in patch) { const h = String(patch.host || '').trim(); if (!h) delete c.host; else if (IP_RE.test(h)) c.host = h; }
