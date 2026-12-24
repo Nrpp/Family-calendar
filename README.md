@@ -208,6 +208,34 @@ evento, y si quiere también los de los demás), y en *Cuándo avisar* se decide
 y a qué hora llega cada tipo. Al crear un evento eliges **¿De qué tipo es?** y con *＋ Personalizado* creas los tuyos.
 Los calendarios externos (ICS) también tienen tipo: por ejemplo, el calendario del cole como «Examen».
 
+### Sonidos por un altavoz Bluetooth (Google Home)
+
+La Raspberry no tiene altavoz, pero puede usar uno Bluetooth, como un Google Home o Nest. Prepáralo una vez:
+
+```bash
+bash scripts/altavoz.sh
+```
+
+```bash
+bash scripts/calendario.sh reiniciar
+```
+
+Luego, en el mando: *Más → 🔊 Sonidos y altavoz → Buscar altavoces*. Antes, pon el Google Home en modo de
+vinculación diciéndole «Ok Google, activa el Bluetooth». Toca tu altavoz en la lista y sonará una prueba.
+Se reconecta solo si se cae.
+
+Sonidos de la pantalla, cada uno con su interruptor y su botón ▶️ para probarlo: llega alguien (ding · ding · DING),
+se va alguien, avisos del móvil, recordatorios de eventos, fin del temporizador, nota nueva, lluvia, puntos y
+ruleta, y una campanada cada hora. Hay volumen, horas de silencio (por la noche solo suenan los avisos del móvil y
+los temporizadores) y una opción para mantener despierto el altavoz. Para ver si todo está bien:
+
+```bash
+bash scripts/altavoz.sh estado
+```
+
+En la Raspberry Pi 3 el Bluetooth y el Wi-Fi comparten antena: si el sonido va a tirones, acerca el altavoz o
+conecta la Raspberry por cable.
+
 ### Fotos de perfil
 
 Toca tu avatar (arriba a la derecha del mando) → **📷 Poner foto**: eliges una foto del móvil, la encuadras
@@ -302,6 +330,7 @@ server/notify.js     avisos push (lluvia, eventos por tipo, avisos de casa)
 server/presence.js   ¿quién está en casa? por Bluetooth
 server/calexport.js  los eventos en formato .ics para suscribirse desde el móvil
 server/gcal/         escribir en Google Calendar (script de Apps Script y conexión)
+server/speaker.js    altavoz Bluetooth: buscar, emparejar, reconectar y elegir la salida de sonido
 public/shared/       glass.js (motor Liquid Glass), core.js (sync, fechas, recurrencias), board.js (pizarra), ui.css
 public/display/      la pantalla de la Pi
 public/remote/       el mando del móvil

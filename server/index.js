@@ -129,7 +129,7 @@ function remoteUrl() {
 // ---------------------------------------------------------------- tiempo (Open-Meteo, sin API key)
 let weather = null;
 const { createNotifier } = require('./notify');
-const notifier = createNotifier({ store, getWeather: () => weather });
+const notifier = createNotifier({ store, getWeather: () => weather, onAlert: a => broadcast(Object.assign({ t: 'alert' }, a)) });
 async function refreshWeather() {
   const loc = S().settings.location || {};
   if (typeof loc.lat !== 'number') return;
@@ -591,13 +591,15 @@ function markLan(ws) {
   if (meta && meta.member) lanSeenAt[meta.member] = Date.now();
 }
 const { createPresence } = require('./presence');
+const { createSpeaker } = require('./speaker');
+const speaker = createSpeaker({ store, broadcast: m => broadcast(m), broadcastCol: c => broadcastCol(c) });
 const presence = createPresence({ store, broadcast: m => broadcast(m), lanSeen: id => lanSeenAt[id] || 0 });
 
 wss.on('connection', ws => {
   ws.on('pong', () => { ws.isAlive = true; markLan(ws); });
   markLan(ws);
   ws.send(JSON.stringify({
-    t: 'hello', v: APP_VERSION, role: ws.role, serverTime: Date.now(), state: store.publicState(), weather, presence: presence.snapshot(),
+    t: 'hello', v: APP_VERSION, role: ws.role, serverTime: Date.now(), state: store.publicState(), weather, presence: presence.snapshot(), speaker: speaker.snapshot(),
     live: [...pendingStrokes.values()], announcements: announcements.filter(a => Date.now() - a.ts < 10 * 60e3)
   }));
   ws.on('message', raw => {
@@ -752,6 +754,15 @@ function handleAct(ws, m) {
     }
     case 'greetTest': broadcast({ t: 'arrived', members: (Array.isArray(m.members) ? m.members : []).slice(0, 8).map(String), wasEmpty: true, test: true }); return;
     case 'presenceScan': presence.scan(); return;
+    // Sonidos y altavoz Bluetooth
+    case 'soundTest': broadcast({ t: 'sound', name: String(m.name || 'arrive').slice(0, 20), test: true }); return;
+    case 'speakerState': speaker.publish(); return;
+    case 'speakerScan': speaker.scan(); return;
+    case 'speakerPair': speaker.pair(m.mac, m.name); return;
+    case 'speakerConnect': speaker.connect(); return;
+    case 'speakerDisconnect': speaker.disconnect(); return;
+    case 'speakerForget': speaker.forget(); return;
+    case 'speakerAuto': speaker.setAuto(m.on); return;
     case 'presenceAdd': {
       const mac = presence.normMac(m.mac);
       if (!presence.MAC_RE.test(mac)) return reply({ t: 'toast', text: 'La dirección Bluetooth no es válida (ej: A4:C3:F0:12:34:56)', kind: 'warn' });

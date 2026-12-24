@@ -21,7 +21,7 @@ const SNOW_CODES = new Set([71, 73, 75, 77, 85, 86]);
 const whenWord = d => d === 0 ? 'hoy' : d === 1 ? 'mañana' : d === 2 ? 'pasado mañana' : `en ${d} días`;
 const atTime = (day, hhmm) => { const [h, m] = String(hhmm || '09:00').split(':').map(Number); const d = new Date(day); d.setHours(h || 0, m || 0, 0, 0); return d; };
 
-function createNotifier({ store, getWeather, log = () => {} }) {
+function createNotifier({ store, getWeather, log = () => {}, onAlert = () => {} }) {
   const sec = () => store.secrets;
   const S = () => store.state;
 
@@ -156,6 +156,7 @@ function createNotifier({ store, getWeather, log = () => {} }) {
     const msg = snow
       ? { title: '❄️ Hoy puede nevar' + place, body: 'Abrigaos bien y cuidado en la carretera.' }
       : { title: '☔ Hoy va a llover' + place, body: `Hasta un ${best.p} % de probabilidad sobre las ${String(best.hour).padStart(2, '0')}:00. ¡No olvidéis el paraguas!` };
+    try { onAlert(Object.assign({ kind: snow ? 'snow' : 'rain' }, msg)); } catch (e) { /* la pantalla es opcional */ }
     await sendTo(list, Object.assign(msg, { tag: key, kind: 'rain' }));
   }
 

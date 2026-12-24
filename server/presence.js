@@ -153,6 +153,8 @@ function createPresence({ store, broadcast, lanSeen }) {
     if (prevHome && p.enabled) {
       const arrived = Object.entries(p.members).filter(([k, v]) => v.home && prevHome[k] === false).map(([k]) => k);
       if (arrived.length) broadcast({ t: 'arrived', members: arrived, wasEmpty: !Object.values(prevHome).some(Boolean) });
+      const left = Object.entries(p.members).filter(([k, v]) => !v.home && prevHome[k] === true).map(([k]) => k);
+      if (left.length) broadcast({ t: 'left', members: left, nobody: !Object.values(p.members).some(v => v.home) });
     }
     prevHome = Object.fromEntries(Object.entries(p.members).map(([k, v]) => [k, v.home]));
     if (force || sig !== lastSig) { lastSig = sig; broadcast({ t: 'presence', p }); }

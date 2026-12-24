@@ -317,9 +317,51 @@
     { id: 'cuentas', icon: '⏳', label: 'Cuentas atrás' }, { id: 'capsula', icon: '💌', label: 'Cápsula del tiempo' },
     { id: 'pizarras', icon: '🖼️', label: 'Pizarras guardadas' }, { id: 'seguridad', icon: '🔐', label: 'Móviles y accesos' },
     { id: 'avisos', icon: '🔔', label: 'Avisos al móvil' }, { id: 'presencia', icon: '📡', label: '¿Quién está en casa?' },
+    { id: 'sonidos', icon: '🔊', label: 'Sonidos y altavoz' },
     { id: 'ajustes', icon: '⚙️', label: 'Ajustes' }
   ];
   const MASP = {
+    sonidos() {
+      const st = S(), c = FC.soundCfg(st), sp = FC.speaker || {}, on = st.settings.sound !== false;
+      const busy = sp.busy === 'pairing' ? 'Emparejando… (hasta 1 minuto)' : sp.busy === 'connecting' ? 'Conectando…' : '';
+      const spk = !sp.configured || spw.open ? html`
+        <section class="sec glass spk-wiz"><header><h2>🔈 Conectar un altavoz</h2>${sp.configured ? html`<button class="btn sm glass press" data-act="spw-close">Cerrar</button>` : ''}</header>
+          <p class="muted" style="margin:0">La Raspberry no tiene altavoz: usa uno Bluetooth, como tu <b>Google Home</b>. Los sonidos salen por él.</p>
+          <ol class="gsteps">
+            <li><b>Pon el Google Home en modo de vinculación:</b> dile <i>«Ok Google, activa el Bluetooth»</i> (o <i>«empareja el Bluetooth»</i>).
+              También en la app Google Home → tu altavoz → ⚙️ → <i>Audio</i> → <i>Dispositivos Bluetooth vinculados</i> → <i>Activar el modo de vinculación</i>.</li>
+            <li><b>Busca</b> y toca tu altavoz en la lista.</li>
+          </ol>
+          <button class="btn glass press primary block" data-act="spk-scan" ${sp.scanning || sp.busy ? 'disabled' : ''}>${sp.scanning ? html`<span class="spin"></span> Buscando altavoces (15 s)…` : '🔍 Buscar altavoces'}</button>
+          ${busy ? html`<div class="spk-busy"><span class="spin"></span> ${busy}</div>` : ''}
+          ${(sp.devices || []).length ? html`<div class="list">${sp.devices.map(d => html`<button class="item press spk-dev" data-spkpair="${d.mac}|${d.name}" ${sp.busy ? 'disabled' : ''}><span class="dev-ic">${d.google ? '🟢' : '🔈'}</span><span class="grow"><span class="t">${d.name}</span><br><small class="muted">${d.google ? 'Parece un altavoz de Google' : 'Altavoz Bluetooth'}</small></span><b>Conectar ›</b></button>`)}</div>` : ''}
+          ${sp.error ? html`<div class="pwarn">⚠️ ${sp.error}</div>` : ''}
+          ${sp.mock ? html`<small class="muted">(modo de prueba: altavoces simulados)</small>` : ''}
+        </section>` : html`
+        <section class="sec glass"><header><h2>🔈 Altavoz</h2></header>
+          <div class="spk-card ${sp.connected ? 'on' : ''}"><div class="spk-ic">${sp.connected ? '🔊' : '🔇'}</div>
+            <div class="grow"><b>${sp.name}</b><br><small class="muted">${busy || (sp.connected ? 'Conectado · los sonidos salen por aquí' : 'Desconectado' + (sp.auto ? ' · lo intento cada poco' : ''))}</small></div>
+            <span class="dot" style="color:${sp.connected ? '#34c759' : '#ff9f0a'};background:currentColor"></span></div>
+          ${sp.error ? html`<div class="pwarn">⚠️ ${sp.error}</div>` : ''}
+          <div class="grid2">${sp.connected ? html`<button class="btn glass press" data-act="spk-off">Desconectar</button>` : html`<button class="btn glass press primary" data-act="spk-on" ${sp.busy ? 'disabled' : ''}>🔗 Conectar</button>`}
+            <button class="btn glass press" data-snd="arrive">▶️ Probar</button></div>
+          <div class="row"><span class="grow">Reconectar solo si se desconecta</span><label class="switch"><input type="checkbox" ${sp.auto ? 'checked' : ''} data-spkauto="1"><span></span></label></div>
+          <div class="grid2"><button class="btn sm glass press" data-act="spw-open">Cambiar de altavoz</button><button class="btn sm glass press danger" data-act="spk-forget">Olvidar</button></div>
+        </section>`;
+      return html`${spk}
+        <section class="sec glass"><header><h2>🎚️ Sonidos de la pantalla</h2><label class="switch"><input type="checkbox" ${on ? 'checked' : ''} data-setbool="sound"><span></span></label></header>
+          ${on ? html`
+          <label class="field">🔉 Volumen <b>${Math.round(c.volume * 100)} %</b><input type="range" min="0.05" max="1" step="0.05" value="${c.volume}" data-sndcfg="volume" data-num="1"></label>
+          <div class="list">${FC.SOUND_EVENTS.map(e => html`<div class="item snd-row"><span class="dev-ic">${e.emoji}</span><span class="grow"><span class="t">${e.label}</span><br><small class="muted">${e.desc}${e.quiet ? '' : ' · suena también en horas de silencio'}</small></span>
+            <button class="snd-play press" data-snd="${e.id === 'announce' ? 'chime' : e.id === 'timer' ? 'alarm' : e.id === 'points' ? 'tada' : e.id}" title="Probar en la pantalla">▶️</button>
+            <label class="switch"><input type="checkbox" ${FC.soundOn(st, e.id) ? 'checked' : ''} data-sndev="${e.id}"><span></span></label></div>`)}</div>
+          <div class="row"><span class="grow">🌙 Horas de silencio</span><label class="switch"><input type="checkbox" ${c.quiet ? 'checked' : ''} data-sndcfg="quiet" data-bool="1"><span></span></label></div>
+          ${c.quiet ? html`<div class="grid2"><label class="field">Desde<input type="time" value="${c.quietFrom}" data-sndcfg="quietFrom"></label><label class="field">Hasta<input type="time" value="${c.quietTo}" data-sndcfg="quietTo"></label></div>
+            <small class="muted">En esas horas solo suenan los avisos del móvil y los temporizadores.</small>` : ''}
+          <div class="row"><span class="grow">Mantener el altavoz despierto<br><small class="muted">Un sonido inaudible para que el Bluetooth no se coma el principio de cada aviso</small></span><label class="switch"><input type="checkbox" ${c.keepAwake !== false ? 'checked' : ''} data-sndcfg="keepAwake" data-bool="1"><span></span></label></div>` : html`<p class="muted" style="margin:0">La pantalla no hará ningún sonido.</p>`}
+          <small class="muted">Suenan en la pantalla del calendario (si está abierta en la Raspberry). El ▶️ los prueba allí.</small>
+        </section>`;
+    },
     presencia() {
       const st = S(), c = Object.assign({ enabled: false, devices: [], awayMode: 'saver', awayAfterMin: 10, greet: true }, st.settings.presence || {});
       const p = FC.presence || { members: {}, devices: [], lastScan: [] };
@@ -870,6 +912,9 @@
     FC.play('pop'); toast(text ? 'Puesto: «' + text + '» 💬' : 'Mensaje quitado');
   }
 
+  const spw = { open: false };
+  FC.on('speaker', () => { if (tab === 'mas' && sub.mas === 'sonidos') schedule(true); const sp = FC.speaker || {}; if (sp.connected && spw.waiting) { spw.waiting = false; spw.open = false; toast('¡Altavoz conectado! 🔊 Escucha…'); setTimeout(() => FC.act('soundTest', { name: 'arrive' }), 1200); } });
+
   // ---------------------------------------------------------------- foto de perfil: elegir, encuadrar y guardar pequeña
   function pickPhoto(id, after) {
     const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*';
@@ -1247,6 +1292,9 @@
     else if (d.setwifi) FC.merge('settings', { wifi: { [d.setwifi]: t.value } });
     else if (d.calwho) { cal.member = t.value; render(); }
     else if (d.pushpref) setPushPref(d.pushpref, t.checked);
+    else if (d.sndcfg) FC.merge('settings', { sounds: { [d.sndcfg]: d.bool ? t.checked : d.num ? +t.value : t.value } });
+    else if (d.sndev) FC.merge('settings', { sounds: { events: { [d.sndev]: t.checked } } });
+    else if (d.spkauto) FC.act('speakerAuto', { on: t.checked });
     else if (d.pres) FC.merge('settings', { presence: { [d.pres]: d.bool ? t.checked : d.num ? +t.value : t.value } });
     else if (d.rule) setRule(d.rule, t);
     else if (d.localq) { localStorage.setItem('fc_q', t.value); Glass.setQuality(t.value); }
@@ -1288,7 +1336,7 @@
   }
 
   document.addEventListener('click', e => {
-    const t = e.target.closest('[data-tab],[data-me],[data-sttext],[data-nav],[data-cal],[data-calmode],[data-screen],[data-ann],[data-timer],[data-mood],[data-act],[data-del],[data-edit],[data-showday],[data-pin],[data-react],[data-sub],[data-shop],[data-chore],[data-editchore],[data-give],[data-redeem],[data-step],[data-editroutine],[data-vote],[data-closepoll],[data-delphoto],[data-pickfolder],[data-newtype],[data-deltype],[data-feedicon],[data-copycal],[data-ptest],[data-pdel],[data-presmode],[data-pwmember],[data-pwos],[data-pwpick],[data-revoke],[data-secfilter],[data-editmember],[data-delfeed],[data-geo],[data-bcolor],[data-bsize],[data-btool],[data-bbg],[data-bact],[data-bload]');
+    const t = e.target.closest('[data-tab],[data-me],[data-sttext],[data-snd],[data-spkpair],[data-nav],[data-cal],[data-calmode],[data-screen],[data-ann],[data-timer],[data-mood],[data-act],[data-del],[data-edit],[data-showday],[data-pin],[data-react],[data-sub],[data-shop],[data-chore],[data-editchore],[data-give],[data-redeem],[data-step],[data-editroutine],[data-vote],[data-closepoll],[data-delphoto],[data-pickfolder],[data-newtype],[data-deltype],[data-feedicon],[data-copycal],[data-ptest],[data-pdel],[data-presmode],[data-pwmember],[data-pwos],[data-pwpick],[data-revoke],[data-secfilter],[data-editmember],[data-delfeed],[data-geo],[data-bcolor],[data-bsize],[data-btool],[data-bbg],[data-bact],[data-bload]');
     if (!t) return;
     const d = t.dataset, st = S();
     if (d.tab) { tab = d.tab; localStorage.setItem('fc_tab', tab); if (tab === 'mas') sub.mas = ''; $('#page').scrollTop = 0; render(); }
@@ -1301,6 +1349,8 @@
     else if (d.ann) { const [emoji, text] = d.ann.split('|'); FC.act('announce', { emoji, text, from: me, rsvp: true, sound: 'bell' }); toast('Aviso enviado 📣'); }
     else if (d.timer) { FC.act('timerAdd', { seconds: +d.timer * 60, label: `${d.timer} min`, by: me }); toast(`Temporizador de ${d.timer} min ⏲️`); }
     else if (d.sttext) setMyText(d.sttext);
+    else if (d.snd) { FC.act('soundTest', { name: d.snd }); toast('▶️ Sonando en la pantalla'); }
+    else if (d.spkpair) { const [mac, ...n] = d.spkpair.split('|'); spw.waiting = true; FC.act('speakerPair', { mac, name: n.join('|') }); }
     else if (d.mood) { FC.act('mood', { memberId: me, mood: d.mood }); FC.play('pop'); }
     else if (d.del) { const [col, id] = d.del.split('|'); FC.remove(col, id); }
     else if (d.edit) {
@@ -1396,6 +1446,12 @@
       fd => { FC.merge('statuses', { [me]: { status: fd.get('status'), text: fd.get('text').trim(), ts: Date.now() } }); }),
     'sec-refresh': () => loadSecurity(),
     'push-on': () => pushOn(),
+    'spk-scan': () => FC.act('speakerScan'),
+    'spk-on': () => FC.act('speakerConnect'),
+    'spk-off': () => FC.act('speakerDisconnect'),
+    'spk-forget': () => { if (confirm('¿Olvidar este altavoz? Tendrás que volver a emparejarlo.')) FC.act('speakerForget'); },
+    'spw-open': () => { spw.open = true; render(); },
+    'spw-close': () => { spw.open = false; render(); },
     'greet-test': () => { const ms = (S().members || []).slice(0, 2).map(m => m.id); FC.act('greetTest', { members: me && meM() ? [me] : ms.slice(0, 1) }); toast('Mira la pantalla 👀'); },
     'gcal-script': () => postJ('/api/gcal/script').then(r => (navigator.clipboard ? navigator.clipboard.writeText(r.script) : Promise.reject()).then(() => toast('Script copiado 📋 Ahora pégalo en script.google.com'), () => { const w = window.open('', '_blank'); if (w) { w.document.body.innerText = r.script; } else prompt('Copia el script:', r.script); })).catch(() => toast('No se pudo', 'warn')),
     'gcal-refresh': () => postJ('/api/gcal/refresh').then(() => toast('Comprobado ✅')).catch(() => toast('No se pudo', 'warn')),

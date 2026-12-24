@@ -528,7 +528,9 @@
     renderTimers();
     if (nightEl && !nightEl.classList.contains('hidden')) renderNight();
     if (saverOn) { const sc = $('.saver .sclock b'); if (sc) sc.textContent = hm(now); }
+    if (now.getMinutes() === 0 && now.getSeconds() < 2 && lastHour !== now.getHours()) { lastHour = now.getHours(); if (S()) FC.play('hour'); }
   }
+  let lastHour = new Date().getHours();
   function renderTicker() {
     const st = S(), h = new Date().getHours();
     const greet = h < 6 ? 'Buenas noches' : h < 13 ? 'Buenos días' : h < 21 ? 'Buenas tardes' : 'Buenas noches';
@@ -598,7 +600,7 @@
         <div class="wl-bar" style="animation-duration:${secs}s"></div>
       </div>`, { timeout: secs * 1000, id: 'welcome' });
     welcome = { el, ids, wasEmpty };
-    FC.play('chime');
+    FC.play('arrive', { force: !!m.test });
   });
 
   function renderFamily() {
@@ -676,7 +678,7 @@
       const rot = target * e;
       draw(rot);
       const s = Math.floor(((-Math.PI / 2 - rot) % (Math.PI * 2) + Math.PI * 4) % (Math.PI * 2) / seg);
-      if (s !== lastSeg) { lastSeg = s; if (p < 0.97) FC.play('pop'); }
+      if (s !== lastSeg) { lastSeg = s; if (p < 0.97) FC.play('tick'); }
       if (p < 1) requestAnimationFrame(frame);
       else { $('.wheel-result', el).textContent = '👉 ' + m.options[m.result]; FC.play('tada'); FC.confetti(70); }
     };
@@ -735,7 +737,7 @@
       if (now >= at && now < +o.start + 60e3 && !notified.has(o.key)) {
         notified.add(o.key);
         wake();
-        FC.play('chime');
+        FC.play('reminder');
         const who = (o.ev.memberIds || []).map(mem).filter(Boolean).map(m => m.emoji + ' ' + m.name).join(', ');
         showOverlay(html`<div class="announce glass strong no-refract"><div class="e">${o.ev.emoji || '🔔'}</div><h1>${o.ev.title}</h1>
           <div class="from">${rem > 0 ? inWords(o.start - now) : 'Ahora'} · ${hm(o.start)}${o.ev.location ? ' · 📍 ' + o.ev.location : ''}</div>
@@ -921,7 +923,14 @@
     photos: ['photos'], extras: ['polls', 'countdowns', 'capsules', 'settings', 'members'],
     board: ['board', 'boards']
   };
+  let noteIds = null;
   FC.on('change', col => {
+    if (col === '*' || col === 'settings') FC.keepAwake(FC.soundCfg().keepAwake !== false && S().settings.sound !== false);
+    if (col === '*' || col === 'notes') {
+      const ids = new Set((S().notes || []).map(n => n.id));
+      if (noteIds && col === 'notes' && [...ids].some(id => !noteIds.has(id))) FC.play('note');
+      noteIds = ids;
+    }
     if (col === '*' || col === 'settings' || col === 'photos') applySettings();
     if (col === '*' || col === 'members' || col === 'statuses') renderFamily();
     if (col === '*' || col === 'weather') renderWeatherNow();
@@ -939,6 +948,19 @@
   });
   FC.on('connected', m => { for (const s of m.live || []) pending.set(s.id, s); (m.announcements || []).forEach(a => { if (Date.now() - a.ts < 90000) showAnnounce(a); }); });
   FC.on('disconnected', () => { $('#offline').classList.remove('hidden'); renderFamily(); });
+  // Sonidos que llegan del servidor o del móvil
+  FC.on('sound', m => { FC.play(m.name, { force: !!m.test }); });
+  FC.on('left', m => {
+    const st = S(); if (!st) return;
+    const ns = (m.members || []).map(mem).filter(Boolean).map(x => x.name);
+    if (!ns.length) return;
+    FC.play('leave');
+    toast(`👋 ¡Hasta luego, ${ns.length > 1 ? ns.slice(0, -1).join(', ') + ' y ' + ns[ns.length - 1] : ns[0]}!`);
+  });
+  FC.on('alert', a => {
+    wake(); FC.play('rain');
+    showOverlay(html`<div class="announce glass strong no-refract"><div class="e">${a.kind === 'snow' ? '❄️' : '☔'}</div><h1>${a.title}</h1><div class="from">${a.body}</div><button class="btn glass press" data-close>Entendido</button></div>`, { timeout: 45000 });
+  });
   FC.on('newday', () => { VIEWS.forEach(v => dirty.add(v.id)); schedule(); });
 
   Glass.setQuality('auto');

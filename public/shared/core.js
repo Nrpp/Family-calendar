@@ -337,32 +337,110 @@
   }
 
   // ------------------------------------------------------------ sonidos (sin ficheros: Web Audio)
-  let actx = null;
+  // Qué suena en la pantalla y cuándo. quiet: se calla en las horas de silencio.
+  const SOUND_EVENTS = [
+    { id: 'arrive', emoji: '🏡', label: 'Llega alguien', desc: 'ding · ding · DING', def: true, quiet: true },
+    { id: 'leave', emoji: '👋', label: 'Se va alguien', desc: 'DING · ding · ding', def: false, quiet: true },
+    { id: 'announce', emoji: '📣', label: 'Avisos desde el móvil', desc: '«¡A comer!», mensajes…', def: true, quiet: false },
+    { id: 'reminder', emoji: '🔔', label: 'Recordatorio de un evento', desc: 'dos campanitas suaves', def: true, quiet: true },
+    { id: 'timer', emoji: '⏲️', label: 'Fin del temporizador', desc: 'alarma', def: true, quiet: false },
+    { id: 'note', emoji: '📝', label: 'Nota nueva en el muro', desc: 'plin', def: true, quiet: true },
+    { id: 'rain', emoji: '☔', label: 'Hoy va a llover', desc: 'gotitas', def: true, quiet: true },
+    { id: 'points', emoji: '⭐', label: 'Puntos, premios y ruleta', desc: '¡tachán!', def: true, quiet: true },
+    { id: 'hour', emoji: '🕰️', label: 'Campanada cada hora', desc: 'dong · dong', def: false, quiet: true }
+  ];
+  // nombre del sonido → evento que lo controla
+  const SOUND_OF = { arrive: 'arrive', leave: 'leave', chime: 'announce', bell: 'announce', reminder: 'reminder', alarm: 'timer', note: 'note', rain: 'rain', tada: 'points', tick: 'points', hour: 'hour' };
+  const soundCfg = st => Object.assign({ volume: 0.8, quiet: true, quietFrom: '22:30', quietTo: '08:00', keepAwake: true, events: {} }, ((st || FC.state || {}).settings || {}).sounds || {});
+  const soundOn = (st, id) => { const c = soundCfg(st), e = SOUND_EVENTS.find(x => x.id === id); return c.events[id] != null ? c.events[id] !== false : !e || e.def; };
+  function inQuiet(st, d = new Date()) {
+    const c = soundCfg(st); if (!c.quiet) return false;
+    const m = d.getHours() * 60 + d.getMinutes(), p = t => { const [h, mi] = String(t).split(':').map(Number); return (h || 0) * 60 + (mi || 0); };
+    const a = p(c.quietFrom), b = p(c.quietTo);
+    return a <= b ? m >= a && m < b : m >= a || m < b;
+  }
+
+  let actx = null, master = null, keep = null;
+  function ac() {
+    actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+    if (actx.state === 'suspended') actx.resume();
+    if (!master) { master = actx.createGain(); master.connect(actx.destination); }
+    const c = soundCfg();
+    master.gain.value = FC.role === 'display' ? Math.max(0, Math.min(1, +c.volume)) * 1.2 : 0.7;
+    return actx;
+  }
   function tone(freqs, { dur = 0.35, gap = 0.12, type = 'sine', vol = 0.25 } = {}) {
     try {
-      actx = actx || new (window.AudioContext || window.webkitAudioContext)();
-      if (actx.state === 'suspended') actx.resume();
-      let t = actx.currentTime + 0.02;
+      const a = ac(); let t = a.currentTime + 0.02;
       for (const f of freqs) {
-        const o = actx.createOscillator(), g = actx.createGain();
-        o.type = type; o.frequency.value = f;
-        g.gain.setValueAtTime(0, t);
-        g.gain.linearRampToValueAtTime(vol, t + 0.02);
-        g.gain.exponentialRampToValueAtTime(0.001, t + dur);
-        o.connect(g).connect(actx.destination);
-        o.start(t); o.stop(t + dur + 0.05);
+        if (f) {
+          const o = a.createOscillator(), g = a.createGain();
+          o.type = type; o.frequency.value = f;
+          g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + 0.02); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+          o.connect(g).connect(master); o.start(t); o.stop(t + dur + 0.05);
+        }
         t += gap;
       }
     } catch (e) { /* sin audio */ }
   }
+  // Campana: fundamental + armónicos que se apagan antes (suena a timbre, no a pitido)
+  function bells(notes) {
+    try {
+      const a = ac(), t0 = a.currentTime + 0.03;
+      for (const [f, at, vol, dur] of notes) {
+        const t = t0 + at;
+        for (const [mul, amp, d] of [[1, 1, 1], [2, 0.42, 0.55], [3, 0.2, 0.35], [4.16, 0.12, 0.22], [5.43, 0.06, 0.15]]) {
+          const o = a.createOscillator(), g = a.createGain();
+          o.type = 'sine'; o.frequency.value = f * mul;
+          g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol * amp, t + 0.006); g.gain.exponentialRampToValueAtTime(0.0008, t + dur * d);
+          o.connect(g).connect(master); o.start(t); o.stop(t + dur * d + 0.05);
+        }
+      }
+    } catch (e) { /* sin audio */ }
+  }
+  function drops() {
+    try {
+      const a = ac(), t0 = a.currentTime + 0.03;
+      for (let k = 0; k < 7; k++) {
+        const t = t0 + k * 0.17 + Math.random() * 0.08, f = 1400 + Math.random() * 1600;
+        const o = a.createOscillator(), g = a.createGain();
+        o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(f * 0.55, t + 0.12);
+        g.gain.setValueAtTime(0.22, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.14);
+        o.connect(g).connect(master); o.start(t); o.stop(t + 0.16);
+      }
+    } catch (e) { /* sin audio */ }
+  }
   const SOUNDS = {
+    arrive: () => bells([[523.25, 0, 0.18, 1.4], [659.25, 0.42, 0.26, 1.6], [1046.5, 0.84, 0.42, 2.8]]),
+    leave: () => bells([[1046.5, 0, 0.3, 1.4], [659.25, 0.42, 0.22, 1.4], [523.25, 0.84, 0.16, 2]]),
+    reminder: () => bells([[880, 0, 0.26, 1.6], [659.25, 0.32, 0.22, 2]]),
+    note: () => bells([[1318.5, 0, 0.18, 0.9], [1760, 0.09, 0.14, 1.1]]),
+    hour: () => bells([[392, 0, 0.36, 3.2], [392, 1.3, 0.3, 3.2]]),
+    rain: drops,
     chime: () => tone([880, 1108.7, 1318.5], { dur: 1.2, gap: 0.18, vol: 0.22 }),
     bell: () => tone([659.3, 523.3, 659.3, 523.3], { dur: 0.9, gap: 0.32, type: 'triangle', vol: 0.3 }),
     pop: () => tone([660, 990], { dur: 0.18, gap: 0.07, vol: 0.18 }),
+    tick: () => tone([1200], { dur: 0.05, gap: 0, vol: 0.12 }),
     alarm: () => tone([988, 0, 988, 0, 988, 0, 1318], { dur: 0.2, gap: 0.22, type: 'square', vol: 0.12 }),
     tada: () => tone([523.3, 659.3, 784, 1046.5], { dur: 0.5, gap: 0.1, type: 'triangle', vol: 0.22 })
   };
-  const play = name => { if (FC.state && FC.state.settings && FC.state.settings.sound === false) return; (SOUNDS[name] || SOUNDS.pop)(); };
+  // En la pantalla mandan los ajustes de Sonidos; en el móvil solo el interruptor general
+  const play = (name, opt = {}) => {
+    const st = FC.state; if (st && st.settings && st.settings.sound === false && !opt.force) return;
+    if (FC.role === 'display' && !opt.force) {
+      const ev = SOUND_OF[name], e = SOUND_EVENTS.find(x => x.id === ev);
+      if (ev && !soundOn(st, ev)) return;
+      if ((!e || e.quiet) && inQuiet(st)) return;
+    }
+    (SOUNDS[name] || SOUNDS.pop)();
+  };
+  // Un murmullo inaudible mantiene despierto el altavoz Bluetooth (si no, se come el principio de cada sonido)
+  function keepAwake(on) {
+    try {
+      if (on && !keep) { const a = ac(), o = a.createOscillator(), g = a.createGain(); o.frequency.value = 24; g.gain.value = 0.0012; o.connect(g).connect(a.destination); o.start(); keep = { o, g }; }
+      else if (!on && keep) { keep.o.stop(); keep = null; }
+    } catch (e) { /* sin audio */ }
+  }
 
   // ------------------------------------------------------------ toasts y confeti
   function toast(text, kind = '') {
@@ -419,12 +497,14 @@
           let m; try { m = JSON.parse(e.data); } catch (_) { return; }
           if (m.t === 'hello') {
             if (checkVersion(m.v)) return;
-            this.state = m.state; this.weather = m.weather; this.presence = m.presence || null; this.offset = m.serverTime - Date.now();
+            this.state = m.state; this.weather = m.weather; this.presence = m.presence || null; this.speaker = m.speaker || null; this.offset = m.serverTime - Date.now();
             this.connected = true; this.emit('connected', m); this.emit('change', '*');
           } else if (m.t === 'col') {
             if (this.state) { this.state[m.col] = m.value; this.emit('change', m.col); }
           } else if (m.t === 'weather') {
             this.weather = m.weather; this.emit('change', 'weather');
+          } else if (m.t === 'speaker') {
+            this.speaker = m.s; this.emit('speaker', m.s);
           } else if (m.t === 'presence') {
             this.presence = m.p; this.emit('presence', m.p);
           } else if (m.t === 'toast') {
@@ -484,6 +564,7 @@
   Object.assign(FC, {
     html, raw, esc, $, $$, uid, pad, ymd, hm, localStr, parseLocal, addDays, startOfDay, sameDay, daysBetween, startOfWeek, fmt, cap,
     initialsMap, splitInitials, withInitials, initialsOf,
+    SOUND_EVENTS, soundCfg, soundOn, inQuiet, keepAwake,
     BASE_TYPES, NOTIFY_DEFAULTS, eventTypes, typeOf, typeInfo, notifyRule,
     DAYS, DAYS_SHORT, MONTHS, relDay, inWords, ago, mmss, occurrences, allEvents, eventTitle, wIcon, wText,
     questionOfDay, quoteOfDay, MOODS, MOOD_LABEL, STATUSES, NOTE_COLORS, smartTips, choreDone, points, streak,
