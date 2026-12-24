@@ -127,6 +127,16 @@ bash scripts/calendario.sh parar
 ```
 
 ```bash
+bash scripts/calendario.sh reiniciar
+```
+
+Para **actualizar** a la última versión (descarga los cambios y reinicia):
+
+```bash
+bash scripts/calendario.sh actualizar
+```
+
+```bash
 bash scripts/calendario.sh arranque si todo
 ```
 

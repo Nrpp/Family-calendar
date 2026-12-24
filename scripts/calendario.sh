@@ -3,6 +3,8 @@
 #
 #   bash scripts/calendario.sh iniciar             Arranca el servidor y abre la pantalla ahora
 #   bash scripts/calendario.sh parar               Cierra la pantalla y para el servidor
+#   bash scripts/calendario.sh reiniciar           Para y vuelve a arrancar (servidor y pantalla)
+#   bash scripts/calendario.sh actualizar          Descarga la última versión (git pull) y reinicia
 #   bash scripts/calendario.sh estado              Muestra qué está en marcha y qué arranca al encender
 #   bash scripts/calendario.sh arranque si [qué]   Que arranque solo al encender la Pi
 #   bash scripts/calendario.sh arranque no [qué]   Que NO arranque solo al encender la Pi
@@ -70,8 +72,7 @@ status() {
   return 0
 }
 
-case "${1:-estado}" in
-  iniciar)
+start_all() {
     if command -v fc-list >/dev/null && ! fc-list | grep -qi "emoji"; then
       echo "Aviso: falta la fuente de emojis. Instálala con: sudo apt install fonts-noto-color-emoji"
     fi
@@ -79,8 +80,17 @@ case "${1:-estado}" in
     if ! (cd "$APP_DIR" && node -e "require('ws');require('qrcode-svg');require('web-push')" 2>/dev/null); then
       echo "Instalando librerías nuevas…"; (cd "$APP_DIR" && npm install --omit=dev --no-audit --no-fund)
     fi
-    server_start; screen_open; echo "Calendario iniciado." ;;
-  parar)   screen_close; server_stop; echo "Calendario parado." ;;
+    server_start; screen_open
+}
+
+case "${1:-estado}" in
+  iniciar)   start_all; echo "Calendario iniciado." ;;
+  parar)     screen_close; server_stop; echo "Calendario parado." ;;
+  reiniciar) echo "Reiniciando…"; screen_close; server_stop; sleep 1; start_all; echo "Calendario reiniciado. ✔" ;;
+  actualizar)
+    echo "Descargando la última versión…"
+    (cd "$APP_DIR" && git pull --ff-only) || { echo "No se pudo actualizar (¿sin Internet o cambios locales?). No he tocado nada."; exit 1; }
+    exec bash "$APP_DIR/scripts/calendario.sh" reiniciar ;;  # con la versión recién descargada del script
   estado)  status ;;
   arranque)
     mode="${2:-}"; what="${3:-todo}"
@@ -92,5 +102,5 @@ case "${1:-estado}" in
       *) echo "Elige: servidor, pantalla o todo"; exit 1 ;;
     esac
     status ;;
-  *) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//' ;;
+  *) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//' ;;
 esac
