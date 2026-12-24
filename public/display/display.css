@@ -291,7 +291,7 @@ html.q-lite .announce .e { animation: none; }
   #ticker { grid-column: 1 / 3; grid-row: 2; padding: .8rem 1.4rem; }
   #family-strip { grid-column: 1 / 3; justify-content: center; }
   .home { grid-template-columns: 1fr 1fr; grid-template-rows: 42% 1fr; }
-  .home .agenda { grid-column: 1 / 3; }
+  .home > .stack.left { grid-column: 1 / 3; }
   .calendar { grid-template-columns: 1fr; grid-template-rows: 1fr auto; }
   .homeview, .extras { grid-template-columns: 1fr 1fr; grid-auto-rows: minmax(0, 1fr); }
   .boardview { grid-template-columns: 1fr; grid-template-rows: 1fr auto; }
@@ -354,3 +354,12 @@ html:not(.light) .saver.nophotos.away { background: radial-gradient(120% 90% at 
 .month .cell.holiday { background-image: linear-gradient(160deg, rgba(255,69,58,.10), transparent 60%); }
 .week .wh.holiday b { color: #ff453a; }
 .day-group .tag.holiday { color: #ff453a; }
+/* «Ahora mismo»: estado, mensaje y ánimo de cada uno, bajo la agenda */
+.home > .stack.left > .agenda.grow { min-height: 12rem; }
+.now-mini { padding-bottom: .8rem; }
+.now-list { display: flex; flex-direction: column; gap: .4rem; }
+.now-row { display: flex; align-items: center; gap: .6rem; padding: .35rem .55rem; border-radius: .9rem; background: color-mix(in srgb, var(--c) 12%, transparent); min-width: 0; }
+.now-row .avatar { width: 2rem; height: 2rem; font-size: 1rem; }
+.now-name { flex: none; font-size: .92rem; }
+.now-mood { font-size: 1.35rem; flex: none; line-height: 1; }
+.now-msg { flex: 1; min-width: 0; font-size: .9rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

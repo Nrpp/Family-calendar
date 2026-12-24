@@ -168,9 +168,20 @@
       const moods = (st.moods || {})[today] || {};
       const pend = (st.shopping || []).filter(x => !x.done);
 
+      // «Ahora mismo»: el estado, el mensaje y la carita de cada uno (solo si alguien ha puesto algo)
+      const nowRows = (st.members || []).map(m => { const ss = (st.statuses || {})[m.id], sd = ss && ss.status && FC.STATUSES.find(x => x.id === ss.status); return { m, ss, sd, mood: moods[m.id] }; }).filter(x => x.sd || x.mood).slice(0, 4);
+      const nowCard = nowRows.length ? html`<section class="card glass now-mini"><header><h2>💬 Ahora mismo</h2></header><div class="now-list">
+          ${nowRows.map(x => html`<div class="now-row" style="--c:${safeColor(x.m.color)}">${avatar(x.m)}<b class="now-name">${x.m.name}</b>
+            ${x.mood ? html`<span class="now-mood" title="${FC.MOOD_LABEL[x.mood] || ''}">${x.mood}</span>` : ''}
+            <span class="now-msg">${x.sd ? html`${x.sd.emoji} ${x.ss.text || x.sd.label}` : html`<span class="muted">${FC.MOOD_LABEL[x.mood] || ''}</span>`}</span></div>`)}
+        </div></section>` : '';
+
       return html`<div class="home view-inner" style="height:100%">
-        <section class="card glass agenda"><header><h2>📅 Agenda</h2><span class="chip">${occ.filter(o => sameDay(o.start, now) && !o.allDay && o.end > now).length} hoy</span></header>
+        <div class="stack left">
+        <section class="card glass agenda grow"><header><h2>📅 Agenda</h2><span class="chip">${occ.filter(o => sameDay(o.start, now) && !o.allDay && o.end > now).length} hoy</span></header>
           <div class="body" data-fit="agenda">${agenda}</div></section>
+        ${nowCard}
+        </div>
         <div class="stack">
         <section class="card glass wx">${weatherCard()}</section>
         <section class="card glass tips grow"><header><h2>🧠 Asistente</h2></header><div class="body" data-fit>
@@ -188,7 +199,7 @@
           ${notes.length ? notes.map(miniNote) : html`<div class="empty">Escribe una nota desde el móvil ✍️</div>`}
         </div></section>
         <section class="card glass family-mini"><header><h2>💞 Familia</h2></header><div class="body fam-body">
-          ${(st.members || []).slice(0, 4).map(m => { const ss = (st.statuses || {})[m.id], sd = ss && ss.status && FC.STATUSES.find(x => x.id === ss.status); return html`<div class="fam-row">${avatar(m)}<span class="fam-who"><b>${m.name}</b>${sd ? html`<small class="fam-st">${sd.emoji} ${ss.text || sd.label}</small>` : ''}</span><span class="mood">${moods[m.id] || ''}</span>
+          ${(st.members || []).slice(0, 4).map(m => { const ss = (st.statuses || {})[m.id], sd = ss && ss.status && FC.STATUSES.find(x => x.id === ss.status); return html`<div class="fam-row">${avatar(m)}<span class="fam-who"><b>${m.name}</b>${sd && !nowRows.length ? html`<small class="fam-st">${sd.emoji} ${ss.text || sd.label}</small>` : ''}</span><span class="mood">${nowRows.length ? '' : moods[m.id] || ''}</span>
             <span class="pts">⭐ ${FC.points(st, m.id)}</span></div>`; })}
           <div class="qod muted">💬 ${FC.questionOfDay()}</div>
         </div></section>
