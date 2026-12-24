@@ -716,7 +716,10 @@ function handleAct(ws, m) {
       return;
     }
     case 'announce': {
-      const a = { t: 'announce', id: store.uid(), text: String(m.text || '').slice(0, 200), emoji: String(m.emoji || '📣').slice(0, 8), from: m.from || '', rsvp: !!m.rsvp, ts: Date.now(), answers: {}, sound: m.sound || 'chime' };
+      const a = { t: 'announce', id: store.uid(), text: String(m.text || '').slice(0, 200), emoji: String(m.emoji || '📣').slice(0, 8), from: m.from || '', rsvp: !!m.rsvp, ts: Date.now(), answers: {}, sound: m.sound === 'bell' ? 'bell' : 'chime' };
+      const num = (v, lo, hi) => v === '' || v == null || isNaN(+v) ? undefined : Math.max(lo, Math.min(hi, Math.round(+v)));
+      const ss = num(m.soundSec, -1, 600), sh = num(m.showSec, 0, 3600);
+      if (ss !== undefined) a.soundSec = ss; if (sh !== undefined) a.showSec = sh;
       announcements.push(a); if (announcements.length > 20) announcements.shift();
       broadcast(a);
       notifier.announce(a, ws.token && store.secrets.tokens[ws.token] ? devId(ws.token) : null).catch(() => {});

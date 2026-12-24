@@ -540,7 +540,7 @@
     const [q, a] = FC.quoteOfDay();
     const pool = tips.map(t => `${t.icon} ${t.text}`).concat([`💬 ${FC.questionOfDay()}`, `✨ «${q}» — ${a}`]);
     const tip = pool[tipIdx++ % pool.length];
-    $('#ticker-inner').innerHTML = html`<div class="greet ellipsis">${greet}, ${st.settings.familyName || 'familia'} 👋</div><div class="tip ellipsis">${tip}</div>`.s;
+    $('#ticker-inner').innerHTML = html`<div class="greet ellipsis">${greet}, ${FC.familyTitle(st)} 👋</div><div class="tip ellipsis">${tip}</div>`.s;
   }
   function renderWeatherNow() {
     const w = FC.weather, el = $('#weather-now');
@@ -603,6 +603,7 @@
       </div>`, { timeout: secs * 1000, id: 'welcome' });
     welcome = { el, ids, wasEmpty };
     FC.play('arrive', { force: !!m.test });
+    if (FC.soundCfg().arriveLoop !== false) repeatSound('arrive', el, secs * 1000, 4200, { force: !!m.test });
   });
 
   function renderFamily() {
@@ -631,18 +632,28 @@
 
   // Anuncios ("¡A cenar!") con respuestas desde los móviles
   const anns = new Map();
+  // Repite un sonido mientras el mensaje siga en pantalla (y como mucho maxMs)
+  function repeatSound(name, el, maxMs, every, opt) {
+    const t0 = Date.now();
+    const iv = setInterval(() => { if (!el.isConnected || Date.now() - t0 + every > maxMs + 200) return clearInterval(iv); FC.play(name, opt); }, every);
+  }
   function showAnnounce(a) {
+    const c = FC.soundCfg();
+    const showSec = a.showSec != null ? +a.showSec : +c.annShowSec; // 0 = hasta que se cierre
+    const soundSec = a.soundSec != null ? +a.soundSec : +c.annSoundSec; // 0 = una vez · -1 = hasta que se cierre
     wake();
     const prev = anns.get(a.id); if (prev) prev.el.close();
     const from = mem(a.from);
     const el = showOverlay(html`<div class="announce glass strong no-refract"><div class="e">${a.emoji}</div><h1>${a.text}</h1>
       <div class="from">${from ? `${from.emoji || ''} ${from.name} · ` : ''}${hm(new Date(a.ts))}</div>
       ${a.rsvp ? html`<div class="answers" id="ans-${a.id}"></div><div class="faint">Responde desde el móvil</div>` : ''}
-      <button class="btn glass press" data-close>Cerrar</button></div>`, { timeout: 120000, onClose: () => anns.delete(a.id) });
+      <button class="btn glass press" data-close>Cerrar</button></div>`, { timeout: showSec > 0 ? showSec * 1000 : 0, onClose: () => anns.delete(a.id) });
     anns.set(a.id, { a, el });
     renderAnswers(a);
-    FC.play(a.sound === 'bell' ? 'bell' : 'chime');
-    if (a.sound === 'bell') setTimeout(() => anns.has(a.id) && FC.play('bell'), 2600);
+    const snd = a.sound === 'bell' ? 'bell' : 'chime';
+    FC.play(snd);
+    if (soundSec !== 0) repeatSound(snd, el, soundSec < 0 ? Infinity : soundSec * 1000, snd === 'bell' ? 2600 : 2200);
+    else if (snd === 'bell') setTimeout(() => anns.has(a.id) && FC.play('bell'), 2600);
   }
   function renderAnswers(a) {
     const host = document.getElementById('ans-' + a.id);
@@ -936,7 +947,7 @@
     if (col === '*' || col === 'settings' || col === 'photos') applySettings();
     if (col === '*' || col === 'members' || col === 'statuses') renderFamily();
     if (col === '*' || col === 'weather') renderWeatherNow();
-    if (col === '*') { renderTicker(); renderDock(); }
+    if (col === '*') { renderTicker(); renderDock(); } else if (col === 'settings') renderTicker();
     if (board && (col === 'board' || col === '*')) {
       board.setStrokes(S().board.strokes);
       const h = $('.board-host'); if (h) h.className = 'board-host bg-' + (S().board.bg || 'glass');

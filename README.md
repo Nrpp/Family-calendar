@@ -240,7 +240,10 @@ Se reconecta solo si se cae.
 Sonidos de la pantalla, cada uno con su interruptor y su botón ▶️ para probarlo: llega alguien (ding · ding · DING),
 se va alguien, avisos del móvil, recordatorios de eventos, fin del temporizador, nota nueva, lluvia, puntos y
 ruleta, y una campanada cada hora. Hay volumen, horas de silencio (por la noche solo suenan los avisos del móvil y
-los temporizadores) y una opción para mantener despierto el altavoz. Para ver si todo está bien:
+los temporizadores) y una opción para mantener despierto el altavoz. Para los avisos del móvil eliges cuánto suenan (una vez, unos
+segundos o hasta que se cierre) y cuánto se quedan en pantalla; también al mandar un mensaje personalizado.
+Cuando llega alguien, el ding · ding · DING suena hasta que se quita el saludo (se puede desactivar).
+Para ver si todo está bien:
 
 ```bash
 bash scripts/altavoz.sh estado

@@ -112,7 +112,7 @@
   }
   function renderTop() {
     const st = S();
-    $('#fam-name').textContent = st ? st.settings.familyName : '';
+    $('#fam-name').textContent = st ? FC.familyTitle(st, true) : '';
     const t = TABS.find(x => x.id === tab);
     $('#title').textContent = tab === 'mas' && sub.mas ? MAS.find(x => x.id === sub.mas)?.label || t.label : t.label;
     const m = meM();
@@ -444,6 +444,14 @@
           <div class="list">${FC.SOUND_EVENTS.map(e => html`<div class="item snd-row"><span class="dev-ic">${e.emoji}</span><span class="grow"><span class="t">${e.label}</span><br><small class="muted">${e.desc}${e.quiet ? '' : ' · suena también en horas de silencio'}</small></span>
             <button class="snd-play press" data-snd="${e.id === 'announce' ? 'chime' : e.id === 'timer' ? 'alarm' : e.id === 'points' ? 'tada' : e.id}" title="Probar en la pantalla">▶️</button>
             <label class="switch"><input type="checkbox" ${FC.soundOn(st, e.id) ? 'checked' : ''} data-sndev="${e.id}"><span></span></label></div>`)}</div>
+          <div class="tag">📣 Avisos desde el móvil</div>
+          <div class="grid2"><label class="field">Suena<select data-sndcfg="annSoundSec" data-num="1">${ANN_SND.map(([n, l]) => html`<option value="${n}" ${+c.annSoundSec === n ? 'selected' : ''}>${l}</option>`)}</select></label>
+            <label class="field">Se queda en pantalla<select data-sndcfg="annShowSec" data-num="1">${ANN_SHOW.map(([n, l]) => html`<option value="${n}" ${+c.annShowSec === n ? 'selected' : ''}>${l}</option>`)}</select></label></div>
+          <button class="btn sm glass press" data-act="ann-test">📣 Probar un aviso</button>
+          <div class="tag">🏡 Cuando llega alguien</div>
+          <div class="row"><span class="grow">Sonar hasta que se quite el saludo</span><label class="switch"><input type="checkbox" ${c.arriveLoop !== false ? 'checked' : ''} data-sndcfg="arriveLoop" data-bool="1"><span></span></label></div>
+          <label class="field">El saludo se queda en pantalla<select data-pres="greetSec" data-num="1">${[[8, '8 segundos'], [15, '15 segundos'], [30, '30 segundos'], [60, '1 minuto'], [120, '2 minutos'], [300, '5 minutos']].map(([n, l]) => html`<option value="${n}" ${(+(st.settings.presence || {}).greetSec || 15) === n ? 'selected' : ''}>${l}</option>`)}</select></label>
+          <button class="btn sm glass press" data-act="greet-test">👋 Probar la llegada</button>
           <div class="row"><span class="grow">🌙 Horas de silencio</span><label class="switch"><input type="checkbox" ${c.quiet ? 'checked' : ''} data-sndcfg="quiet" data-bool="1"><span></span></label></div>
           ${c.quiet ? html`<div class="grid2"><label class="field">Desde<input type="time" value="${c.quietFrom}" data-sndcfg="quietFrom"></label><label class="field">Hasta<input type="time" value="${c.quietTo}" data-sndcfg="quietTo"></label></div>
             <small class="muted">En esas horas solo suenan los avisos del móvil y los temporizadores.</small>` : ''}
@@ -614,7 +622,9 @@
       const st = S(), s = st.settings;
       const themes = [['auto', '🪄 Automático'], ['aurora', '🌌 Aurora'], ['atardecer', '🌅 Atardecer'], ['oceano', '🌊 Océano'], ['bosque', '🌲 Bosque'], ['noche', '🌙 Noche'], ['navidad', '🎄 Navidad'], ['caramelo', '🍬 Caramelo'], ['blanco', '🤍 Blanco'], ['nube', '☁️ Nube (blanco puro)'], ['photo', '🖼️ Foto familiar']];
       return html`<section class="sec glass"><header><h2>🏡 Familia</h2></header>
-          <label class="field">Nombre de la familia<input type="text" value="${s.familyName}" data-set="familyName"></label>
+          <label class="field">Vuestro apellido (para el saludo)<input type="text" value="${s.familySurname || ''}" data-set="familySurname" placeholder="Ej: Beneton" maxlength="40" autocapitalize="words"></label>
+          <small class="muted">La pantalla dirá «Buenas tardes, ${FC.familyTitle(st)} 👋».${s.familySurname ? '' : ' Si lo dejas vacío, usa el nombre de abajo.'}</small>
+          ${s.familySurname ? '' : html`<label class="field">Nombre de la familia<input type="text" value="${s.familyName}" data-set="familyName"></label>`}
           ${(st.members || []).map(m => html`<div class="item">${avatar(m)}<span class="grow"><span class="t">${m.name}</span><br><small>${m.birthday ? '🎂 ' + fmt(parseLocal(m.birthday), { day: 'numeric', month: 'long' }) : 'Sin cumpleaños'}</small></span><div class="acts"><button data-editmember="${m.id}">✎</button></div></div>`)}
           <button class="btn glass press" data-act="member-new">＋ Añadir persona</button></section>
         <section class="sec glass"><header><h2>🎨 Aspecto</h2></header>
@@ -733,6 +743,8 @@
   }
   const memberChips = (name, selected = [], type = 'checkbox') => html`<div class="mchips">${(S().members || []).map(m => html`<label class="mchip" style="--c:${safeColor(m.color)}"><input type="${type}" name="${name}" value="${m.id}" ${selected.includes(m.id) ? 'checked' : ''}><span>${m.emoji} ${m.name}</span></label>`)}</div>`;
 
+  const ANN_SND = [[0, 'Una vez'], [10, '10 segundos'], [30, '30 segundos'], [60, '1 minuto'], [-1, 'Hasta que se cierre']];
+  const ANN_SHOW = [[30, '30 segundos'], [60, '1 minuto'], [120, '2 minutos'], [300, '5 minutos'], [600, '10 minutos'], [0, 'Hasta que se cierre']];
   const FEST_ES = 'https://calendar.google.com/calendar/ical/es.spain%23holiday%40group.v.calendar.google.com/public/basic.ics';
   // Icono de un calendario ICS: el que le hayas puesto o, si no, el de su tipo
   const feedIcon = f => f.emoji || FC.typeInfo(S(), f.type || 'evento').emoji;
@@ -1531,8 +1543,11 @@
     'announce-custom': () => sheet(html`<h2>📣 Aviso en la pantalla</h2><form class="col"><div class="row"><input name="emoji" type="text" value="📣" maxlength="4" style="width:4rem;text-align:center"><input name="text" type="text" placeholder="¡Bajad que nos vamos!" required maxlength="120"></div>
       <div class="row"><span class="grow">Pedir respuesta («¡Voy!»)</span><label class="switch"><input type="checkbox" name="rsvp" checked><span></span></label></div>
       <label class="field">Sonido<select name="sound"><option value="bell">🔔 Campana</option><option value="chime">🎐 Suave</option></select></label>
+      <div class="grid2"><label class="field">Suena<select name="soundSec"><option value="">Como siempre</option>${ANN_SND.map(([n, l]) => html`<option value="${n}">${l}</option>`)}</select></label>
+        <label class="field">En pantalla<select name="showSec"><option value="">Como siempre</option>${ANN_SHOW.map(([n, l]) => html`<option value="${n}">${l}</option>`)}</select></label></div>
+      <small class="muted">«Como siempre» usa lo de Más → 🔊 Sonidos.</small>
       <button class="btn glass press primary block">Enviar</button></form>`,
-      fd => { FC.act('announce', { emoji: fd.get('emoji'), text: fd.get('text'), rsvp: fd.get('rsvp') === 'on', from: me, sound: fd.get('sound') }); toast('Aviso enviado 📣'); }),
+      fd => { FC.act('announce', { emoji: fd.get('emoji'), text: fd.get('text'), rsvp: fd.get('rsvp') === 'on', from: me, sound: fd.get('sound'), soundSec: fd.get('soundSec'), showSec: fd.get('showSec') }); toast('Aviso enviado 📣'); }),
     'timer-custom': () => sheet(html`<h2>⏲️ Temporizador</h2><form class="col"><input name="label" type="text" placeholder="¿Para qué? (ej: Pasta 🍝)" maxlength="30">
       <div class="grid2"><label class="field">Minutos<input name="min" type="number" min="0" max="600" value="10"></label><label class="field">Segundos<input name="sec" type="number" min="0" max="59" value="0"></label></div>
       <button class="btn glass press primary block">Empezar</button></form>`,
@@ -1547,6 +1562,7 @@
       fd => { FC.merge('statuses', { [me]: { status: fd.get('status'), text: fd.get('text').trim(), ts: Date.now() } }); }),
     'sec-refresh': () => loadSecurity(),
     'push-on': () => pushOn(),
+    'ann-test': () => { FC.act('announce', { emoji: '📣', text: '¡Esto es una prueba!', from: me, rsvp: false, sound: 'bell' }); toast('Mira la pantalla 👀'); },
     'welcome-show': () => { const was = localStorage.getItem(WEL_KEY); localStorage.removeItem(WEL_KEY); showWelcome(); if (was) localStorage.setItem(WEL_KEY, was); },
     'fest-es': () => { const feeds = S().settings.icsFeeds || []; FC.merge('settings', { icsFeeds: feeds.concat([{ id: FC.uid(), name: 'Festivos de España', url: FEST_ES, type: 'festivo', onlyHolidays: true, memberId: '' }]) }); toast('Festivos añadidos 🎉 En un momento aparecen'); },
     'spk-scan': () => FC.act('speakerScan'),
