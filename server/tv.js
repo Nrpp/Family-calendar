@@ -26,22 +26,38 @@ function getJson(url, timeout = 2500) {
   });
 }
 
-function lanIp() {
-  for (const list of Object.values(os.networkInterfaces())) for (const a of list || []) if (a.family === 'IPv4' && !a.internal) return a.address;
-  return '127.0.0.1';
+// La dirección de la Raspberry que ve la tele: la de la misma red que la tele
+function lanIp(near) {
+  const all = [];
+  for (const list of Object.values(os.networkInterfaces())) for (const a of list || []) if (a.family === 'IPv4' && !a.internal) all.push(a);
+  const n = x => x.split('.').reduce((v, o) => v * 256 + +o, 0);
+  if (near && IP_RE.test(near)) { const hit = all.find(a => a.netmask && ((n(a.address) ^ n(near)) & n(a.netmask)) === 0); if (hit) return hit.address; }
+  const home = all.find(a => /^(192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/.test(a.address) && !/^172\.17\./.test(a.address));
+  return (home || all[0] || { address: '127.0.0.1' }).address;
+}
+function req(method, url, timeout = 3000) {
+  return new Promise(resolve => {
+    const r = http.request(url, { method, timeout }, res => { let b = ''; res.on('data', d => { b += d; }); res.on('end', () => resolve({ status: res.statusCode, body: b })); });
+    r.on('timeout', () => r.destroy()); r.on('error', () => resolve({ status: 0, body: '' })); r.end();
+  });
 }
 
 function createTv({ store, port, log = () => {} }) {
   const S = () => store.state;
   const cfg = () => S().settings.tv || null; // { ip, mac, name, model, mode, autoOff, showSec }
   const tok = () => (store.secrets.tvAuth || '');
-  const live = { power: '', busy: '', error: '', found: [], scanning: false, current: null, test: TEST };
+  const live = { power: '', busy: '', error: '', found: [], scanning: false, current: null, test: TEST, diag: [] };
+  const diag = (txt, ok) => { live.diag.push({ t: Date.now(), txt, ok }); if (live.diag.length > 14) live.diag.shift(); log('[tele] ' + txt); onChange(); };
   let job = 0;
 
   const key = () => { if (!store.secrets.tvKey) { store.secrets.tvKey = crypto.randomBytes(16).toString('base64url'); store.saveNow(); } return store.secrets.tvKey; };
-  const pageUrl = () => `http://${process.env.FC_TV_HOST || lanIp()}:${port}/tv/?k=${key()}`;
+  const host = () => process.env.FC_TV_HOST || (cfg() && cfg().host) || lanIp(cfg() && cfg().ip);
+  const pageUrl = () => `http://${host()}:${port}/tv/?k=${key()}`;
+  // Dirección corta para escribirla a mano en la tele
+  const short = () => { if (!store.secrets.tvShort) { store.secrets.tvShort = String(crypto.randomInt(100000, 999999)); store.saveNow(); } return store.secrets.tvShort; };
+  const shortUrl = () => `http://${host()}:${port}/t/${short()}`;
   const snapshot = () => { const c = cfg() || {}; return { configured: !!c.ip, ip: c.ip || '', name: c.name || '', model: c.model || '', mode: c.mode || 'all', autoOff: c.autoOff !== false, showSec: c.showSec || 60,
-    power: live.power, busy: live.busy, error: live.error, found: live.found, scanning: live.scanning, showing: !!live.current, test: TEST }; };
+    power: live.power, busy: live.busy, error: live.error, found: live.found, scanning: live.scanning, showing: !!live.current, test: TEST, diag: live.diag, shortUrl: c.ip ? shortUrl() : '', launcher: c.launcher || '' }; };
   let onChange = () => {};
 
   async function info(ip) { return getJson(`http://${ip}:${P_INFO}/api/v2/`); }
@@ -52,7 +68,7 @@ function createTv({ store, port, log = () => {} }) {
   }
 
   // Abre el canal del mando, manda las órdenes y lo cierra
-  function remote(ip, msgs, { wantToken = false, timeout = 8000 } = {}) {
+  function remote(ip, msgs, { wantToken = false, timeout = 8000, waitLaunch = false } = {}) {
     return new Promise(resolve => {
       const t = tok();
       const url = TEST ? `ws://${ip}:${P_CTRL}/api/v2/channels/samsung.remote.control?name=${APP_NAME}${t ? '&token=' + t : ''}`
@@ -66,7 +82,10 @@ function createTv({ store, port, log = () => {} }) {
         if (m.event === 'ms.channel.connect') {
           if (m.data && m.data.token) { store.secrets.tvAuth = String(m.data.token); store.save(); }
           for (const x of msgs) ws.send(JSON.stringify(x));
-          end({ ok: true });
+          if (!waitLaunch) return end({ ok: true });
+          clearTimeout(tm); setTimeout(() => end({ ok: true, answer: 'sin respuesta' }), 4000);
+        } else if (waitLaunch && m.event === 'ed.apps.launch') {
+          end({ ok: true, answer: String(m.data) }); // 200 = abierta; 404 = esa app no existe en la tele
         } else if (m.event === 'ms.channel.unauthorized') end({ ok: false, why: 'La tele no ha dado permiso. Pulsa «Permitir» cuando salga el aviso.' });
       });
       ws.on('error', () => end({ ok: false, why: 'La tele no responde' }));
@@ -87,13 +106,26 @@ function createTv({ store, port, log = () => {} }) {
   async function openPage(ip, url, aId) {
     const c = cfg() || {};
     const order = LAUNCHERS.slice().sort((a, b) => (b.id === c.launcher) - (a.id === c.launcher));
+    const seen = async (t0, n) => { for (let i = 0; i < n; i++) { await new Promise(res => setTimeout(res, 500)); if (seenFor === aId && seenAt >= t0) return true; } return false; };
+    diag('Página: ' + url.replace(/k=[^&]+/, 'k=…').replace(/&a=.*/, ''));
     for (const L of order) {
+      const st = await req('GET', `http://${ip}:${P_INFO}/api/v2/applications/${L.appId}`);
+      if (st.status === 404) { diag(`${L.appId}: no está en esta tele`, false); continue; }
       const t0 = Date.now();
-      const r = await remote(ip, [launchMsg(url, L)]);
-      if (!r.ok) return r;
-      for (let i = 0; i < 24; i++) { await new Promise(res => setTimeout(res, 500)); if (seenFor === aId && seenAt >= t0) { if (c.launcher !== L.id) { c.launcher = L.id; store.save(); onChange(true); } return { ok: true }; } }
+      const r = await remote(ip, [launchMsg(url, L)], { waitLaunch: true });
+      if (!r.ok) { diag('El mando de la tele no responde: ' + r.why, false); return r; }
+      diag(`Abrir con ${L.appId} (${L.type}): la tele contesta «${r.answer}»`, r.answer === '200' ? null : false);
+      if (r.answer === '404') continue;
+      if (await seen(t0, 20)) { diag('¡La página se ha abierto en la tele!', true); if (c.launcher !== L.id) { c.launcher = L.id; store.save(); onChange(true); } return { ok: true }; }
+      diag('…pero la página no ha llegado a cargarse', false);
     }
-    return { ok: false, why: 'La tele se enciende pero no abre la página del aviso. Comprueba que el navegador «Internet» esté instalado en la tele.' };
+    // Último recurso: abrir el navegador sin dirección (vuelve a la última página que tuviera abierta)
+    for (const id of ['org.tizen.browser', '3201907018807']) {
+      const t0 = Date.now(), r = await req('POST', `http://${ip}:${P_INFO}/api/v2/applications/${id}`);
+      diag(`Abrir el navegador ${id} tal cual: ${r.status || 'sin respuesta'}`, r.status === 200 ? null : false);
+      if (r.status === 200 && await seen(t0, 16)) { diag('¡La página se ha abierto en la tele!', true); return { ok: true }; }
+    }
+    return { ok: false, why: 'La tele se enciende pero no abre la página del aviso. Mira abajo «Qué ha pasado» y prueba a abrir la página a mano en la tele una vez.' };
   }
 
   function wol(mac) {
@@ -178,16 +210,18 @@ function createTv({ store, port, log = () => {} }) {
     if (my !== job) return;
     await new Promise(r => setTimeout(r, was === 'on' ? 0 : 2500)); // que termine de arrancar
     // Si la página ya está abierta en la tele, enseña el aviso sola
-    const r = Date.now() - seenAt < 5000 ? { ok: true } : await openPage(c.ip, pageUrl() + '&a=' + encodeURIComponent(a.id), a.id);
+    const already = Date.now() - seenAt < 5000;
+    if (already) diag('La página ya estaba abierta en la tele: el aviso sale directamente', true);
+    const r = already ? { ok: true } : await openPage(c.ip, pageUrl() + '&a=' + encodeURIComponent(a.id), a.id);
     if (!r.ok) { live.error = r.why; live.busy = ''; onChange(); }
     else { live.error = ''; live.power = 'on'; onChange(); }
     const ms = (c.showSec || 60) * 1000;
-    setTimeout(() => finish(my, was), ms);
+    setTimeout(() => finish(my, already ? 'keep' : was), ms);
   }
   async function finish(my, was) {
     if (my !== job) return; // llegó otro aviso: manda el nuevo
     live.current = null; live.busy = ''; onChange();
-    const c = cfg(); if (!c) return;
+    const c = cfg(); if (!c || was === 'keep') return; // la dejasteis abierta a propósito
     if (was !== 'on' && c.autoOff !== false) { await turnOff(); live.power = 'standby'; }
     else await remote(c.ip, [keyMsg('KEY_EXIT')]); // cierra el navegador y vuelve a lo que estuviera viendo
     onChange(); setTimeout(refresh, 4000);
@@ -198,12 +232,13 @@ function createTv({ store, port, log = () => {} }) {
   setTimeout(refresh, 5000); const iv = setInterval(refresh, 60e3); if (iv.unref) iv.unref();
 
   return {
-    snapshot, scan, pair, forget, show, dismiss, key, pageUrl, markSeen,
+    snapshot, scan, pair, forget, show, dismiss, key, pageUrl, markSeen, short,
     current: () => live.current,
-    test: () => show({ id: 'test-' + Date.now(), emoji: '📺', text: '¡Hola desde el calendario!', from: '', ts: Date.now(), answers: {}, tv: true }, { force: true }),
+    test: () => { live.diag = []; return show({ id: 'test-' + Date.now(), emoji: '📺', text: '¡Hola desde el calendario!', from: '', ts: Date.now(), answers: {}, tv: true }, { force: true }); },
     on: async () => { live.busy = 'on'; onChange(); const ok = await turnOn(); live.busy = ''; live.power = ok ? 'on' : live.power; if (!ok) live.error = 'No he podido encenderla. Activa «Encender con el móvil» en sus ajustes de red.'; onChange(); },
     off: async () => { await turnOff(); live.power = 'standby'; onChange(); },
-    set: patch => { const c = cfg(); if (!c) return; for (const k of ['mode', 'autoOff', 'showSec']) if (k in patch) c[k] = k === 'showSec' ? Math.max(10, Math.min(1800, +patch[k] || 60)) : k === 'autoOff' ? !!patch[k] : ['all', 'ask', 'off'].includes(patch[k]) ? patch[k] : c[k]; store.save(); onChange(true); },
+    set: patch => { const c = cfg(); if (!c) return; if ('host' in patch) { const h = String(patch.host || '').trim(); if (!h) delete c.host; else if (IP_RE.test(h)) c.host = h; }
+      for (const k of ['mode', 'autoOff', 'showSec']) if (k in patch) c[k] = k === 'showSec' ? Math.max(10, Math.min(1800, +patch[k] || 60)) : k === 'autoOff' ? !!patch[k] : ['all', 'ask', 'off'].includes(patch[k]) ? patch[k] : c[k]; store.save(); onChange(true); },
     onChange: fn => { onChange = fn; }
   };
 }

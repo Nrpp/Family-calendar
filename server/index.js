@@ -555,6 +555,11 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(302, { Location: isLocal(req) ? '/display/' : '/remote/' });
       return res.end();
     }
+    // Dirección corta para abrir la página de la tele a mano (solo dentro de casa)
+    if (url.pathname.startsWith('/t/')) {
+      if (!isLan(req) || url.pathname.slice(3) !== tv.short()) return send(res, 404, 'No encontrado', 'text/plain');
+      res.writeHead(302, { Location: '/tv/?k=' + tv.key() }); return res.end();
+    }
     if (url.pathname.startsWith('/cal/')) return serveCal(req, res, url);
     if (url.pathname.startsWith('/api/')) return await handleApi(req, res, url);
     return serveStatic(req, res, url);
@@ -607,7 +612,7 @@ function markLan(ws) {
 const { createPresence } = require('./presence');
 const { createSpeaker } = require('./speaker');
 const { createTv } = require('./tv');
-const tv = createTv({ store, port: PORT });
+const tv = createTv({ store, port: PORT, log: m => console.log(m) });
 tv.onChange(cfgChanged => { broadcast({ t: 'tv', s: tv.snapshot() }); if (cfgChanged) broadcastCol('settings'); });
 const speaker = createSpeaker({ store, broadcast: m => broadcast(m), broadcastCol: c => broadcastCol(c) });
 const presence = createPresence({ store, broadcast: m => broadcast(m), lanSeen: id => lanSeenAt[id] || 0, audio: () => speaker.snapshot() });

@@ -432,6 +432,13 @@
           <button class="btn glass press primary block" data-act="tv-test" ${tv.busy ? 'disabled' : ''}>📣 Probar un aviso en la tele</button>
           <div class="grid2"><button class="btn glass press" data-act="tv-on">⏻ Encender</button><button class="btn glass press" data-act="tv-off">⏼ Apagar</button></div>
         </section>
+        ${(tv.diag || []).length ? html`<section class="sec glass"><header><h2>🔎 Qué ha pasado</h2></header>
+          <div class="tv-diag">${tv.diag.map(d => html`<div class="${d.ok === true ? 'ok' : d.ok === false ? 'bad' : ''}"><b>${d.ok === true ? '✅' : d.ok === false ? '❌' : '•'}</b> ${d.txt}</div>`)}</div></section>` : ''}
+        <section class="sec glass"><header><h2>🖐️ Abrir la página a mano</h2></header>
+          <p class="muted" style="margin:0">Si el aviso no sale solo, abre en la tele la app <b>Internet</b>, escribe esta dirección y déjala abierta. Desde ese momento los avisos salen solos en esa página, y la próxima vez que se abra el navegador volverá a ella.</p>
+          <div class="tv-url">${tv.shortUrl}</div>
+          <form class="row st-form" data-form="tvhost"><input name="host" type="text" inputmode="decimal" placeholder="IP de la Raspberry (si la de arriba no es la buena)" pattern="\d+\.\d+\.\d+\.\d+"><button class="btn glass press">Guardar</button></form>
+        </section>
         <section class="sec glass"><header><h2>⚙️ Cómo funciona</h2></header>
           <div class="tag">¿Qué avisos salen en la tele?</div>
           <div class="mchips">${[['all', '📣 Todos'], ['ask', '☑️ Solo si marco «En la tele»'], ['off', '🚫 Ninguno']].map(([k, l]) => html`<label class="mchip"><input type="radio" name="tvmode" value="${k}" ${tv.mode === k ? 'checked' : ''} data-tvset="mode"><span>${l}</span></label>`)}</div>
@@ -1248,6 +1255,8 @@
     } else if (kind === 'capsule') {
       if (fd.get('openDate') <= ymd(new Date())) return toast('Elige una fecha futura 🔮');
       FC.add('capsules', { message: fd.get('message').trim(), openDate: fd.get('openDate'), author: me }); f.reset(); toast('Cápsula sellada hasta el ' + fd.get('openDate') + ' 🔒');
+    } else if (kind === 'tvhost') {
+      FC.act('tvSet', { patch: { host: fd.get('host').trim() } }); toast('Guardado');
     } else if (kind === 'tvip') {
       FC.act('tvPair', { ip: fd.get('ip').trim() });
     } else if (kind === 'mystatus') {

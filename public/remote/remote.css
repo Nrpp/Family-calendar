@@ -351,3 +351,10 @@ html:not(.light) .welcome-screen { background: radial-gradient(120% 70% at 50% 0
 .wel-foot { text-align: center; font-size: .82rem; opacity: .75; }
 .linkish { border: 0; background: none; font: inherit; color: var(--accent, #0a84ff); cursor: pointer; padding: 0; text-decoration: underline; }
 body.welcoming #app { filter: blur(2px); }
+
+/* Tele: diagnóstico */
+.tv-diag { display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
+.tv-diag > div { padding: 8px 10px; border-radius: 12px; background: rgba(255,255,255,.45); word-break: break-word; }
+.tv-diag .ok { background: rgba(52,199,89,.18); }
+.tv-diag .bad { background: rgba(255,59,48,.12); }
+.tv-url { font: 700 20px ui-monospace, Menlo, monospace; text-align: center; padding: 14px; border-radius: 16px; background: rgba(255,255,255,.6); user-select: all; word-break: break-all; }
