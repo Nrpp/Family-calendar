@@ -57,7 +57,7 @@ function createTv({ store, port, log = () => {} }) {
   const short = () => { if (!store.secrets.tvShort) { store.secrets.tvShort = String(crypto.randomInt(100000, 999999)); store.saveNow(); } return store.secrets.tvShort; };
   const shortUrl = () => `http://${host()}:${port}/t/${short()}`;
   const snapshot = () => { const c = cfg() || {}; return { configured: !!c.ip, ip: c.ip || '', name: c.name || '', model: c.model || '', mode: c.mode || 'all', autoOff: c.autoOff !== false, showSec: c.showSec || 60,
-    power: live.power, busy: live.busy, error: live.error, found: live.found, scanning: live.scanning, showing: !!live.current, test: TEST, diag: live.diag, shortUrl: c.ip ? shortUrl() : '', launcher: c.launcher || '' }; };
+    power: live.power, busy: live.busy, error: live.error, found: live.found, scanning: live.scanning, showing: !!live.current, test: TEST, diag: live.diag, shortUrl: c.ip ? shortUrl() : '', launcher: c.launcher || '', openMode: c.openMode || 'auto' }; };
   let onChange = () => {};
 
   async function info(ip) { return getJson(`http://${ip}:${P_INFO}/api/v2/`); }
@@ -123,11 +123,27 @@ function createTv({ store, port, log = () => {} }) {
     return opening;
   }
   async function openPage1(ip, url, aId) {
-    live.diag = [];
     const c = cfg() || {};
-    const ids = await browserIds(ip);
-    const order = launchersFor(ids).sort((a, b) => (b.id === c.launcher) - (a.id === c.launcher));
     const seen = async (t0, n) => { for (let i = 0; i < n; i++) { await new Promise(res => setTimeout(res, 500)); if (seenAt >= t0) return true; /* vale también la página que el navegador reabre solo */ } return false; };
+    const remember = id => { if (c.launcher !== id) { c.launcher = id; store.save(); onChange(true); } };
+    // Modo «solo si ya está abierta»: no se abre nada, solo se espera un poco por si la tele vuelve sola al navegador
+    if (c.openMode === 'open') {
+      diag('Modo «solo si la página ya está abierta»: no intento abrir nada');
+      if (await seen(Date.now(), 16)) { diag('¡La página está abierta en la tele!', true); return { ok: true }; }
+      return { ok: false, why: 'La página del calendario no está abierta en la tele. Déjala abierta en Internet para que salgan los avisos.' };
+    }
+    // Lo guardado por versiones anteriores (nombres viejos o el número de Netflix) no sirve
+    if (c.launcher && (!/^(rest:[\w.]+|[\w.]+:(dl|nl))$/.test(c.launcher) || c.launcher.includes('3201907018807'))) { delete c.launcher; store.save(); }
+    // Primero, solo lo que funcionó la última vez
+    if (c.launcher) {
+      const t0 = Date.now(), rest = c.launcher.startsWith('rest:'), kind = rest ? 'rest' : 'ws', appId = rest ? c.launcher.slice(5) : c.launcher.replace(/:(dl|nl)$/, '');
+      if (kind === 'rest') { const r = await req('POST', `http://${ip}:${P_INFO}/api/v2/applications/${appId}`, 10000); diag(`Abrir el navegador como la última vez (${appId}): ${r.status || 'sin respuesta'}`); }
+      else { const L = { appId, type: /:nl$/.test(c.launcher) ? 'NATIVE_LAUNCH' : 'DEEP_LINK' }; const r = await remote(ip, [launchMsg(url, L)], { waitLaunch: true }); if (!r.ok) { diag('El mando de la tele no responde: ' + r.why, false); return r; } diag(`Abrir como la última vez (${appId}, ${L.type})`); }
+      if (await seen(t0, 20)) { diag('¡La página se ha abierto en la tele!', true); return { ok: true }; }
+      diag('Esta vez no ha funcionado: pruebo las demás formas', false);
+    }
+    const ids = await browserIds(ip);
+    const order = launchersFor(ids).filter(L => L.id !== c.launcher);
     diag('Página: ' + url.replace(/k=[^&]+/, 'k=…').replace(/&a=.*/, ''));
     for (const L of order) {
       const st = await req('GET', `http://${ip}:${P_INFO}/api/v2/applications/${L.appId}`);
@@ -137,14 +153,15 @@ function createTv({ store, port, log = () => {} }) {
       if (!r.ok) { diag('El mando de la tele no responde: ' + r.why, false); return r; }
       diag(`Abrir con ${L.appId} (${L.type}): la tele contesta «${r.answer}»`, r.answer === '200' ? null : false);
       if (r.answer === '404') continue;
-      if (await seen(t0, 20)) { diag('¡La página se ha abierto en la tele!', true); if (c.launcher !== L.id) { c.launcher = L.id; c.browserId = L.appId; store.save(); onChange(true); } return { ok: true }; }
+      if (await seen(t0, 20)) { diag('¡La página se ha abierto en la tele!', true); c.browserId = L.appId; remember(L.id); return { ok: true }; }
       diag('…pero la página no ha llegado a cargarse', false);
     }
     // Último recurso: abrir el navegador sin dirección (vuelve a la última página que tuviera abierta)
     for (const id of ids) {
+      if (c.launcher === 'rest:' + id) continue;
       const t0 = Date.now(), r = await req('POST', `http://${ip}:${P_INFO}/api/v2/applications/${id}`, 10000);
       diag(`Abrir el navegador ${id} tal cual: ${r.status || 'sin respuesta'}`, r.status === 200 ? null : false);
-      if (r.status === 200 && await seen(t0, 16)) { diag('¡La página se ha abierto en la tele!', true); if (c.browserId !== id) { c.browserId = id; store.save(); } return { ok: true }; }
+      if (r.status === 200 && await seen(t0, 16)) { diag('¡La página se ha abierto en la tele!', true); c.browserId = id; remember('rest:' + id); return { ok: true }; }
     }
     return { ok: false, why: 'La tele se enciende pero no abre la página del aviso. Mira abajo «Qué ha pasado» y prueba a abrir la página a mano en la tele una vez.' };
   }
@@ -223,6 +240,7 @@ function createTv({ store, port, log = () => {} }) {
     const mode = c.mode || 'all';
     if (!force && (mode === 'off' || (mode === 'ask' && !a.tv))) return;
     const my = ++job;
+    live.diag = [];
     live.current = { a, until: Date.now() + (c.showSec || 60) * 1000 }; live.busy = 'showing'; onChange();
     const was = await power(c.ip);
     if (live.current && live.current.a === a) live.current.was = was;
@@ -258,7 +276,9 @@ function createTv({ store, port, log = () => {} }) {
     test: () => { return show({ id: 'test-' + Date.now(), emoji: '📺', text: '¡Hola desde el calendario!', from: '', ts: Date.now(), answers: {}, tv: true }, { force: true }); },
     on: async () => { live.busy = 'on'; onChange(); const ok = await turnOn(); live.busy = ''; live.power = ok ? 'on' : live.power; if (!ok) live.error = 'No he podido encenderla. Activa «Encender con el móvil» en sus ajustes de red.'; onChange(); },
     off: async () => { await turnOff(); live.power = 'standby'; onChange(); },
-    set: patch => { const c = cfg(); if (!c) return; if ('host' in patch) { const h = String(patch.host || '').trim(); if (!h) delete c.host; else if (IP_RE.test(h)) c.host = h; }
+    set: patch => { const c = cfg(); if (!c) return; if ('openMode' in patch) c.openMode = patch.openMode === 'open' ? 'open' : 'auto';
+      if ('forgetLauncher' in patch) delete c.launcher;
+      if ('host' in patch) { const h = String(patch.host || '').trim(); if (!h) delete c.host; else if (IP_RE.test(h)) c.host = h; }
       for (const k of ['mode', 'autoOff', 'showSec']) if (k in patch) c[k] = k === 'showSec' ? Math.max(10, Math.min(1800, +patch[k] || 60)) : k === 'autoOff' ? !!patch[k] : ['all', 'ask', 'off'].includes(patch[k]) ? patch[k] : c[k]; store.save(); onChange(true); },
     onChange: fn => { onChange = fn; }
   };

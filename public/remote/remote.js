@@ -446,6 +446,9 @@
         <section class="sec glass"><header><h2>⚙️ Cómo funciona</h2></header>
           <div class="tag">¿Qué avisos salen en la tele?</div>
           <div class="mchips">${[['all', '📣 Todos'], ['ask', '☑️ Solo si marco «En la tele»'], ['off', '🚫 Ninguno']].map(([k, l]) => html`<label class="mchip"><input type="radio" name="tvmode" value="${k}" ${tv.mode === k ? 'checked' : ''} data-tvset="mode"><span>${l}</span></label>`)}</div>
+          <div class="tag">¿Cómo saca el aviso?</div>
+          <div class="mchips">${[['auto', '🤖 Abrir la página (lo que funcionó)'], ['open', '📌 Solo si la página ya está abierta']].map(([k, l]) => html`<label class="mchip"><input type="radio" name="tvopen" value="${k}" ${tv.openMode === k ? 'checked' : ''} data-tvset="openMode"><span>${l}</span></label>`)}</div>
+          ${tv.openMode === 'auto' ? html`<small class="muted">${tv.launcher ? html`Usa directamente la forma que funcionó (${tv.launcher.startsWith('rest:') ? 'abrir Internet tal cual' : 'abrir Internet con la dirección'}). Si un día falla, vuelve a probar las demás. <button type="button" class="btn sm glass press" data-act="tv-relearn">Volver a buscar</button>` : 'Todavía no sabe qué funciona en tu tele: la primera vez prueba varias formas y recuerda la buena.'}</small>` : html`<small class="muted">No intenta abrir nada: el aviso sale al momento en la página abierta en la tele. Si la tele está apagada, la enciende y espera por si vuelve sola al navegador.</small>`}
           <label class="field">El aviso se queda en la tele<select data-tvset="showSec">${[[20, '20 segundos'], [30, '30 segundos'], [60, '1 minuto'], [120, '2 minutos'], [300, '5 minutos']].map(([n, l]) => html`<option value="${n}" ${+tv.showSec === n ? 'selected' : ''}>${l}</option>`)}</select></label>
           <div class="row"><span class="grow">Si estaba apagada, apagarla al terminar<br><small class="muted">Si estabais viendo algo, vuelve a lo que estabais viendo</small></span><label class="switch"><input type="checkbox" ${tv.autoOff ? 'checked' : ''} data-tvset="autoOff"><span></span></label></div>
           <small class="muted">Si cierras el aviso desde el móvil o la pantalla, también se quita de la tele.</small>
@@ -1619,6 +1622,7 @@
     'push-on': () => pushOn(),
     'tv-scan': () => FC.act('tvScan'),
     'tv-test': () => { FC.act('tvTest'); toast('Mira la tele 📺 (si estaba apagada, tarda unos segundos)'); },
+    'tv-relearn': () => { FC.act('tvSet', { patch: { forgetLauncher: true } }); toast('La próxima vez probará todas las formas'); },
     'tv-on': () => FC.act('tvOn'),
     'tv-off': () => FC.act('tvOff'),
     'tv-forget': () => { if (confirm('¿Olvidar esta tele?')) FC.act('tvForget'); },
