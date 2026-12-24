@@ -98,7 +98,7 @@ function createTv({ store, port, log = () => {} }) {
   // Formas de abrir el navegador con una dirección: cambia según el año de la tele.
   // Se prueban por orden y se recuerda la que funciona (la página de la tele avisa al cargar).
   // El número de la app «Internet» cambia según el modelo: se le pregunta a la tele qué apps tiene.
-  const KNOWN_BROWSERS = ['org.tizen.browser', '3202010022079'];
+  const KNOWN_BROWSERS = ['3202010022079', 'org.tizen.browser']; // Internet de 2019+ y el de antes
   async function browserIds(ip) {
     const c = cfg() || {}, out = [];
     const r = await remote(ip, [{ method: 'ms.channel.emit', params: { event: 'ed.installedApp.get', to: 'host' } }], { waitEvent: 'ed.installedApp.get' });
@@ -127,7 +127,7 @@ function createTv({ store, port, log = () => {} }) {
     const c = cfg() || {};
     const ids = await browserIds(ip);
     const order = launchersFor(ids).sort((a, b) => (b.id === c.launcher) - (a.id === c.launcher));
-    const seen = async (t0, n) => { for (let i = 0; i < n; i++) { await new Promise(res => setTimeout(res, 500)); if (seenFor === aId && seenAt >= t0) return true; } return false; };
+    const seen = async (t0, n) => { for (let i = 0; i < n; i++) { await new Promise(res => setTimeout(res, 500)); if (seenAt >= t0) return true; /* vale también la página que el navegador reabre solo */ } return false; };
     diag('Página: ' + url.replace(/k=[^&]+/, 'k=…').replace(/&a=.*/, ''));
     for (const L of order) {
       const st = await req('GET', `http://${ip}:${P_INFO}/api/v2/applications/${L.appId}`);
@@ -144,7 +144,7 @@ function createTv({ store, port, log = () => {} }) {
     for (const id of ids) {
       const t0 = Date.now(), r = await req('POST', `http://${ip}:${P_INFO}/api/v2/applications/${id}`, 10000);
       diag(`Abrir el navegador ${id} tal cual: ${r.status || 'sin respuesta'}`, r.status === 200 ? null : false);
-      if (r.status === 200 && await seen(t0, 16)) { diag('¡La página se ha abierto en la tele!', true); return { ok: true }; }
+      if (r.status === 200 && await seen(t0, 16)) { diag('¡La página se ha abierto en la tele!', true); if (c.browserId !== id) { c.browserId = id; store.save(); } return { ok: true }; }
     }
     return { ok: false, why: 'La tele se enciende pero no abre la página del aviso. Mira abajo «Qué ha pasado» y prueba a abrir la página a mano en la tele una vez.' };
   }

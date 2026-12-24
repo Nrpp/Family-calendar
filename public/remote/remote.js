@@ -435,7 +435,11 @@
         ${(tv.diag || []).length ? html`<section class="sec glass"><header><h2>🔎 Qué ha pasado</h2></header>
           <div class="tv-diag">${tv.diag.map(d => html`<div class="${d.ok === true ? 'ok' : d.ok === false ? 'bad' : ''}"><b>${d.ok === true ? '✅' : d.ok === false ? '❌' : '•'}</b> ${d.txt}</div>`)}</div></section>` : ''}
         <section class="sec glass"><header><h2>🖐️ Abrir la página a mano</h2></header>
-          <p class="muted" style="margin:0">Si el aviso no sale solo, abre en la tele la app <b>Internet</b>, escribe esta dirección y déjala abierta. Desde ese momento los avisos salen solos en esa página, y la próxima vez que se abra el navegador volverá a ella.</p>
+          <p class="muted" style="margin:0">Algunas teles (como las de 2021) abren el navegador pero no la dirección. Entonces, una sola vez, en la tele:</p>
+          <ol class="gsteps"><li>Abre la app <b>Internet</b> y escribe esta dirección.</li>
+          <li>Ponla como página de inicio: <b>menú ⋮ → Ajustes → Página de inicio → Página actual</b> (o guárdala en favoritos y déjala abierta).</li>
+          <li>Sal con el botón de casa sin cerrar la pestaña.</li></ol>
+          <p class="muted" style="margin:0">A partir de ahí, cuando llegue un aviso la Raspberry abre Internet, se carga esta página y sale el aviso.</p>
           <div class="tv-url">${tv.shortUrl}</div>
           <form class="row st-form" data-form="tvhost"><input name="host" type="text" inputmode="decimal" placeholder="IP de la Raspberry (si la de arriba no es la buena)" pattern="\d+\.\d+\.\d+\.\d+"><button class="btn glass press">Guardar</button></form>
         </section>
