@@ -75,7 +75,8 @@ Se cambia en el móvil: *Más → Ajustes → Aspecto → Fondo*. La calidad se 
 19. 🎂 **Cumpleaños automáticos** con la edad que se cumple.
 20. 🫙 **Tarro de gratitud**.
 21. 💬 **Pregunta del día** para la cena y frase del día.
-22. 🖼️ **Álbum y salvapantallas de fotos** (efecto Ken Burns) subidas desde el móvil.
+22. 🖼️ **Álbum y salvapantallas de fotos** (efecto Ken Burns) subidas desde el móvil, o de **una carpeta del USB**
+    (como en MagicMirror): se ven todas sus fotos, también las de las subcarpetas, y las que subas se guardan ahí.
 23. 🌙 **Modo noche** automático: pantalla casi negra con reloj tenue y el primer plan de mañana.
 24. 🌤️ **El tiempo** (Open-Meteo, sin API key): ahora, por horas y 7 días.
 25. 📥 **Calendarios externos** de Google / iCloud / Outlook (enlace ICS secreto).
@@ -143,6 +144,24 @@ El instalador también te dice la dirección del mando y el PIN.
 - **Va lento al cambiar de apartado**: en la Pi el calendario usa la calidad «Ligera». Si lo abres a mano en
   Chromium (sin `kiosk.sh`), elige *Ligera* en el móvil: *Más → Ajustes → Aspecto → Calidad*, o abre
   `http://localhost:3000/display/?q=lite`.
+
+### Fotos desde un USB
+
+Conecta el USB a la Raspberry (Raspberry Pi OS lo monta solo en `/media/TU_USUARIO/NOMBRE_DEL_USB`) y en el móvil
+ve a **Más → Fotos → 📁 Carpeta del USB**: elige la carpeta de la lista o escribe la ruta. Desde ese momento:
+
+- El álbum y el salvapantallas muestran las fotos de esa carpeta (y de sus subcarpetas). Si añades fotos al USB
+  desde el ordenador, aparecen solas.
+- Las fotos que subes desde el móvil se guardan en el USB (`calendario-FECHA-HORA.jpg`).
+- ✕ en una foto que ya estaba en el USB solo la oculta; no borra nada del USB.
+- Si quitas el USB, se siguen viendo las fotos subidas antes de elegir la carpeta, y al volver a conectarlo todo
+  vuelve en un par de minutos.
+
+### El PIN del mando
+
+Cada móvil mete el PIN **una sola vez**: después queda emparejado (si escaneas el QR de la pantalla, ni siquiera
+hace falta, porque el QR ya lleva el PIN). Para que todos los móviles lo vuelvan a pedir:
+*Más → Ajustes → Desconectar todos los móviles*. Lo que entra por Cloudflare u otro proxy siempre necesita el PIN.
 
 ### Probar en un ordenador
 

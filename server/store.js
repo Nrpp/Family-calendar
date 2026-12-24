@@ -183,8 +183,18 @@ function publicCol(col) {
     const t = today();
     return state.capsules.map(c => c.openDate <= t ? c : Object.assign({}, c, { message: '', locked: true }));
   }
+  if (col === 'photos') {
+    // Fotos guardadas por la app + las de la carpeta del USB (sin repetir y sin las ocultas)
+    const hidden = new Set(state.settings.hiddenPhotos || []);
+    const mine = state.photos.filter(p => !p.usb || extra.photoFiles().has(p.file));
+    const known = new Set(mine.map(p => p.file));
+    const usb = extra.usbPhotos().filter(p => !known.has(p.file));
+    return mine.concat(usb).filter(p => !hidden.has(p.id)).sort((a, b) => (a.ts || 0) - (b.ts || 0));
+  }
   return state[col];
 }
+// La carpeta del USB la inyecta index.js
+const extra = { usbPhotos: () => [], photoFiles: () => new Set() };
 function publicState() {
   const out = {};
   for (const k of LISTS.concat(OBJECTS)) out[k] = publicCol(k);
@@ -193,7 +203,7 @@ function publicState() {
 
 module.exports = {
   DATA_DIR, PHOTO_DIR, LISTS, OBJECTS, uid, today,
-  load, save, saveNow, applyOp, publicCol, publicState, merge,
+  load, save, saveNow, applyOp, publicCol, publicState, merge, extra,
   get state() { return state; },
   get secrets() { return secrets; }
 };

@@ -10,6 +10,9 @@ const crypto = require('crypto');
 const { WebSocketServer } = require('ws');
 const QRCode = require('qrcode-svg');
 const store = require('./store');
+const usb = require('./usbphotos');
+store.extra.usbPhotos = () => usb.list();
+store.extra.photoFiles = () => new Set(usb.list().map(p => p.file));
 const ics = require('./ics');
 
 const PORT = parseInt(process.env.PORT || '3000', 10);
@@ -36,7 +39,13 @@ function lanAddresses() {
 
 function isLocal(req) {
   const a = req.socket.remoteAddress || '';
-  return a === '127.0.0.1' || a === '::1' || a === '::ffff:127.0.0.1';
+  if (!(a === '127.0.0.1' || a === '::1' || a === '::ffff:127.0.0.1')) return false;
+  // Lo que llega a través de un proxy o túnel (Cloudflare Tunnel, nginx…) también entra por
+  // 127.0.0.1, pero viene de fuera: no es la pantalla y tiene que dar el PIN.
+  const h = req.headers;
+  if (h['x-forwarded-for'] || h['cf-connecting-ip'] || h['cf-ray'] || h['x-real-ip'] || h['forwarded']) return false;
+  const host = String(h.host || '').replace(/:\d+$/, '').replace(/^\[|\]$/g, '');
+  return host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '';
 }
 
 function parseCookies(req) {
@@ -166,11 +175,20 @@ async function handleApi(req, res, url) {
     const m = body && typeof body.data === 'string' && body.data.match(/^data:image\/(jpeg|png|webp);base64,(.+)$/);
     if (!m) return send(res, 400, { error: 'Imagen no válida' });
     const id = store.uid();
-    const file = id + '.' + (m[1] === 'jpeg' ? 'jpg' : m[1]);
-    fs.writeFileSync(path.join(store.PHOTO_DIR, file), Buffer.from(m[2], 'base64'));
-    store.applyOp({ col: 'photos', op: 'add', item: { id, file, caption: String(body.caption || '').slice(0, 140), by: String(body.by || ''), w: body.w | 0, h: body.h | 0 } });
+    const ext = m[1] === 'jpeg' ? 'jpg' : m[1], buf = Buffer.from(m[2], 'base64');
+    // Con carpeta de USB configurada (y conectada), la foto se guarda ahí; si no, en data/photos
+    const rel = usb.saveUpload(buf, ext);
+    let file, isUsb = false;
+    if (rel) { file = 'usb/' + encodeURIComponent(rel); isUsb = true; }
+    else { file = id + '.' + ext; fs.writeFileSync(path.join(store.PHOTO_DIR, file), buf); }
+    const pid = isUsb ? usb.idOf(rel) : id;
+    store.applyOp({ col: 'photos', op: 'add', item: { id: pid, file, usb: isUsb || undefined, ts: Date.now(), caption: String(body.caption || '').slice(0, 140), by: String(body.by || ''), w: body.w | 0, h: body.h | 0 } });
     broadcastCol('photos');
-    return send(res, 200, { id, file });
+    return send(res, 200, { id: pid, file });
+  }
+  if (p === '/api/photofolder') {
+    // Estado de la carpeta del USB y carpetas candidatas para elegir desde el móvil
+    return send(res, 200, { status: usb.status(), candidates: usb.candidates() });
   }
   if (p === '/api/export') {
     const data = store.publicState();
@@ -196,6 +214,15 @@ function serveStatic(req, res, url) {
   if (p.startsWith('/photos/')) {
     if (!isAuthed(req, url)) return send(res, 401, 'No autorizado', 'text/plain');
     base = store.PHOTO_DIR; p = p.slice('/photos'.length);
+    if (p.startsWith('/usb/')) {
+      const f = usb.resolve(url.pathname.slice('/photos/usb/'.length));
+      if (!f) return send(res, 404, 'No encontrado', 'text/plain');
+      return fs.stat(f, (err, stat) => {
+        if (err || !stat.isFile()) return send(res, 404, 'No encontrado', 'text/plain');
+        res.writeHead(200, { 'Content-Type': MIME[path.extname(f).toLowerCase()] || 'image/jpeg', 'Content-Length': stat.size, 'Cache-Control': 'public, max-age=86400' });
+        fs.createReadStream(f).pipe(res);
+      });
+    }
   }
   if (p.endsWith('/')) p += 'index.html';
   const file = path.normalize(path.join(base, p));
@@ -281,6 +308,7 @@ function handleMessage(ws, m) {
       if (col === 'settings' && m.patch) {
         if (m.patch.location) refreshWeather();
         if (m.patch.icsFeeds) refreshIcs();
+        if ('photoFolder' in m.patch) usb.setFolder(m.patch.photoFolder).then(() => { broadcastCol('photos'); broadcast({ t: 'photofolder', status: usb.status() }); });
       }
     }
     return;
@@ -435,9 +463,16 @@ function handleAct(ws, m) {
     }
     case 'photoDelete': {
       const i = st.photos.findIndex(x => x.id === m.id);
-      if (i < 0) return;
-      const [ph] = st.photos.splice(i, 1);
-      fs.unlink(path.join(store.PHOTO_DIR, path.basename(ph.file)), () => {});
+      if (i >= 0) {
+        const [ph] = st.photos.splice(i, 1);
+        // Foto subida desde la app: se borra el archivo (también si está en el USB)
+        const f = ph.usb ? usb.resolve(ph.file.slice(4)) : path.join(store.PHOTO_DIR, path.basename(ph.file));
+        if (f) fs.unlink(f, () => usb.rescan());
+      } else if (String(m.id).startsWith('usb-')) {
+        // Foto que ya estaba en el USB: no se toca el archivo, solo se deja de mostrar
+        st.settings.hiddenPhotos = (st.settings.hiddenPhotos || []).concat(m.id).slice(-5000);
+        broadcastCol('settings');
+      } else return;
       store.save(); broadcastCol('photos'); return;
     }
     case 'icsRefresh': refreshIcs().then(() => reply({ t: 'toast', text: 'Calendarios externos actualizados 🔄' })); return;
@@ -475,4 +510,7 @@ server.listen(PORT, () => {
   console.log(`   Mando:    ${remoteUrl()}   (PIN: ${S().settings.pin})\n`);
   refreshWeather();
   if ((S().settings.icsFeeds || []).length) refreshIcs();
+  usb.start(S().settings.photoFolder || '', () => broadcastCol('photos')).then(s => {
+    if (S().settings.photoFolder) console.log(s.ok ? `   Fotos del USB: ${s.count} en ${S().settings.photoFolder}` : `   Fotos del USB: ${s.error}`);
+  });
 });

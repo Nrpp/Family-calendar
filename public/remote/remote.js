@@ -267,9 +267,24 @@
   const MASP = {
     fotos() {
       const ph = (S().photos || []).slice().reverse();
-      return html`<section class="sec glass"><header><h2>Subir fotos</h2></header><p class="muted" style="margin:0">Salen en el álbum y en el salvapantallas de la pantalla.</p>
+      const folder = S().settings.photoFolder || '';
+      if (!pf.loading && Date.now() - pf.at > 15000) loadPhotoFolder();
+      const st = pf.status || {};
+      const shown = ph.slice(0, photoLimit);
+      return html`<section class="sec glass"><header><h2>Subir fotos</h2></header><p class="muted" style="margin:0">Salen en el álbum y en el salvapantallas de la pantalla.${folder && st.ok ? ' Se guardan en la carpeta del USB.' : ''}</p>
         <label class="btn glass press primary block">📷 Elegir fotos<input type="file" accept="image/*" multiple hidden data-upload="1"></label></section>
-        <div class="thumbs">${ph.map(p => html`<div class="ph"><img loading="lazy" src="/photos/${p.file}" alt=""><button data-delphoto="${p.id}">✕</button></div>`)}</div>`;
+        <section class="sec glass"><header><h2>📁 Carpeta del USB</h2></header>
+          <p class="muted" style="margin:0">Elige una carpeta del USB: se verán todas sus fotos (también las de sus subcarpetas) y las que subas se guardarán ahí.</p>
+          ${folder ? html`<div class="item"><div class="grow"><div class="t" style="word-break:break-all">${folder}</div>
+            <small>${pf.loading && !pf.status ? 'Comprobando…' : st.ok ? `✅ ${st.count} fotos` : '⚠️ ' + (st.error || 'No disponible')}</small></div>
+            <div class="acts"><button data-pickfolder="" title="Quitar">✕</button></div></div>` : ''}
+          ${(pf.candidates || []).filter(c => c !== folder).length ? html`<div class="tag">Carpetas encontradas</div>
+            ${pf.candidates.filter(c => c !== folder).map(c => html`<button class="btn glass press block" style="justify-content:flex-start;text-align:left;word-break:break-all" data-pickfolder="${c}">💾 ${c}</button>`)}`
+            : html`<p class="muted" style="margin:0">${pf.loading ? 'Buscando USB…' : 'No veo ningún USB. Conéctalo a la Raspberry y pulsa «Buscar».'}</p>`}
+          <div class="row" style="gap:.5rem"><input type="text" placeholder="/media/pi/USB/Fotos" value="${folder}" data-set="photoFolder"><button class="btn glass press" data-act="pf-scan">🔄 Buscar</button></div>
+        </section>
+        <div class="thumbs">${shown.map(p => html`<div class="ph"><img loading="lazy" decoding="async" src="/photos/${p.file}" alt=""><button data-delphoto="${p.id}" data-usb="${p.usb && !p.by ? '1' : ''}">✕</button></div>`)}</div>
+        ${ph.length > shown.length ? html`<button class="btn glass press block" data-act="pf-more">Ver más (${ph.length - shown.length})</button>` : ''}`;
     },
     votos() {
       const st = S();
@@ -597,6 +612,16 @@
     }
   });
 
+  // Carpeta de fotos del USB
+  const pf = { at: 0, loading: false, status: null, candidates: [] };
+  let photoLimit = 60;
+  function loadPhotoFolder() {
+    pf.loading = true; pf.at = Date.now();
+    api('/api/photofolder').then(r => { pf.status = r.status; pf.candidates = r.candidates || []; })
+      .catch(() => {}).finally(() => { pf.loading = false; if (tab === 'mas' && sub.mas === 'fotos') render(); });
+  }
+  FC.on('photofolder', m => { pf.status = m.status; pf.at = Date.now(); if (tab === 'mas' && sub.mas === 'fotos') render(); });
+
   function api(url, opts = {}) {
     opts.headers = Object.assign({ Authorization: 'Bearer ' + FC.token }, opts.headers || {});
     return fetch(url, opts).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); });
@@ -645,7 +670,7 @@
   }
 
   document.addEventListener('click', e => {
-    const t = e.target.closest('[data-tab],[data-me],[data-nav],[data-cal],[data-calmode],[data-screen],[data-ann],[data-timer],[data-mood],[data-act],[data-del],[data-edit],[data-showday],[data-pin],[data-react],[data-sub],[data-shop],[data-chore],[data-editchore],[data-give],[data-redeem],[data-step],[data-editroutine],[data-vote],[data-closepoll],[data-delphoto],[data-editmember],[data-delfeed],[data-geo],[data-bcolor],[data-bsize],[data-btool],[data-bbg],[data-bact],[data-bload]');
+    const t = e.target.closest('[data-tab],[data-me],[data-nav],[data-cal],[data-calmode],[data-screen],[data-ann],[data-timer],[data-mood],[data-act],[data-del],[data-edit],[data-showday],[data-pin],[data-react],[data-sub],[data-shop],[data-chore],[data-editchore],[data-give],[data-redeem],[data-step],[data-editroutine],[data-vote],[data-closepoll],[data-delphoto],[data-pickfolder],[data-editmember],[data-delfeed],[data-geo],[data-bcolor],[data-bsize],[data-btool],[data-bbg],[data-bact],[data-bload]');
     if (!t) return;
     const d = t.dataset, st = S();
     if (d.tab) { tab = d.tab; localStorage.setItem('fc_tab', tab); if (tab === 'mas') sub.mas = ''; $('#page').scrollTop = 0; render(); }
@@ -672,7 +697,8 @@
     else if (d.editroutine) routineSheet(st.routines.find(x => x.id === d.editroutine));
     else if (d.vote) { const [pollId, optionId] = d.vote.split('|'); FC.act('vote', { pollId, optionId, voter: me }); }
     else if (d.closepoll) { const p = st.polls.find(x => x.id === d.closepoll); if (p) FC.update('polls', p.id, { closed: !p.closed }); }
-    else if (d.delphoto) { if (confirm('¿Borrar esta foto?')) FC.act('photoDelete', { id: d.delphoto }); }
+    else if (d.delphoto) { if (confirm(d.usb ? '¿Dejar de mostrar esta foto? (no se borra del USB)' : '¿Borrar esta foto?')) FC.act('photoDelete', { id: d.delphoto }); }
+    else if (d.pickfolder !== undefined) { pf.status = null; pf.at = Date.now(); FC.merge('settings', { photoFolder: d.pickfolder }); toast(d.pickfolder ? 'Carpeta elegida 📁' : 'Carpeta quitada'); render(); }
     else if (d.editmember) memberSheet(st.members.find(x => x.id === d.editmember));
     else if (d.delfeed) FC.merge('settings', { icsFeeds: (st.settings.icsFeeds || []).filter(f => f.id !== d.delfeed) });
     else if (d.geo) { const loc = JSON.parse(d.geo); FC.merge('settings', { location: loc }); toast('Ubicación: ' + loc.name); }
@@ -716,6 +742,8 @@
     'status-text': () => sheet(html`<h2>💬 Mi estado</h2><form class="col"><div class="mchips">${FC.STATUSES.map((s, i) => html`<label class="mchip" style="--c:${s.color}"><input type="radio" name="status" value="${s.id}" ${i === 3 ? 'checked' : ''}><span>${s.emoji} ${s.label}</span></label>`)}</div>
       <input name="text" type="text" placeholder="Ej: Llego en 10 minutos" maxlength="60"><button class="btn glass press primary block">Publicar</button></form>`,
       fd => { FC.merge('statuses', { [me]: { status: fd.get('status'), text: fd.get('text').trim(), ts: Date.now() } }); }),
+    'pf-scan': () => { pf.status = null; loadPhotoFolder(); render(); },
+    'pf-more': () => { photoLimit += 60; render(); },
     'poll-new': () => sheet(html`<h2>🗳️ Nueva votación</h2><form class="col"><input name="q" type="text" placeholder="¿Qué hacemos el sábado?" required>
       <label class="field">Opciones (una por línea)<textarea name="opts" rows="5">Excursión 🥾\nCine 🍿\nJuegos de mesa 🎲</textarea></label><button class="btn glass press primary block">Crear y mostrar</button></form>`,
       fd => { const options = fd.get('opts').split('\n').map(s => s.trim()).filter(Boolean).map(text => ({ id: FC.uid(), text })); if (options.length < 2) return false;

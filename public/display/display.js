@@ -325,8 +325,8 @@
     photos() {
       const ph = (S().photos || []).slice().reverse();
       if (!ph.length) return html`<div class="glass card" style="height:100%;justify-content:center;align-items:center"><div class="big-emoji">🖼️</div><h2>Aún no hay fotos</h2><p class="muted">Súbelas desde el móvil: aparecerán aquí y en el salvapantallas.</p></div>`;
-      return html`<div class="col" style="height:100%"><div class="row"><h2 class="grow">🖼️ Álbum familiar</h2><button class="btn glass press" data-saver="1">▶︎ Pase de fotos</button></div>
-        <div class="photos">${ph.map(p => html`<div class="ph"><img loading="lazy" src="/photos/${p.file}" alt="">${p.caption ? html`<span class="glass dark">${p.caption}</span>` : ''}</div>`)}</div></div>`;
+      return html`<div class="col" style="height:100%"><div class="row"><h2 class="grow">🖼️ Álbum familiar</h2>${ph.length > 40 ? html`<span class="muted">40 más recientes de ${ph.length}</span>` : ''}<button class="btn glass press" data-saver="1">▶︎ Pase de fotos</button></div>
+        <div class="photos">${ph.slice(0, 40).map(p => html`<div class="ph"><img loading="lazy" decoding="async" src="/photos/${p.file}" alt="">${p.caption ? html`<span class="glass dark">${p.caption}</span>` : ''}</div>`)}</div></div>`;
     },
 
     extras() {
