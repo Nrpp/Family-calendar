@@ -68,7 +68,7 @@ function createTv({ store, port, log = () => {} }) {
   }
 
   // Abre el canal del mando, manda las órdenes y lo cierra
-  function remote(ip, msgs, { wantToken = false, timeout = 8000, waitLaunch = false } = {}) {
+  function remote(ip, msgs, { wantToken = false, timeout = 8000, waitLaunch = false, waitEvent = '' } = {}) {
     return new Promise(resolve => {
       const t = tok();
       const url = TEST ? `ws://${ip}:${P_CTRL}/api/v2/channels/samsung.remote.control?name=${APP_NAME}${t ? '&token=' + t : ''}`
@@ -82,8 +82,11 @@ function createTv({ store, port, log = () => {} }) {
         if (m.event === 'ms.channel.connect') {
           if (m.data && m.data.token) { store.secrets.tvAuth = String(m.data.token); store.save(); }
           for (const x of msgs) ws.send(JSON.stringify(x));
+          if (waitEvent) { clearTimeout(tm); setTimeout(() => end({ ok: false, why: 'sin respuesta' }), 6000); return; }
           if (!waitLaunch) return end({ ok: true });
           clearTimeout(tm); setTimeout(() => end({ ok: true, answer: 'sin respuesta' }), 4000);
+        } else if (waitEvent && m.event === waitEvent) {
+          end({ ok: true, data: m.data });
         } else if (waitLaunch && m.event === 'ed.apps.launch') {
           end({ ok: true, answer: String(m.data) }); // 200 = abierta; 404 = esa app no existe en la tele
         } else if (m.event === 'ms.channel.unauthorized') end({ ok: false, why: 'La tele no ha dado permiso. Pulsa «Permitir» cuando salga el aviso.' });
@@ -94,12 +97,22 @@ function createTv({ store, port, log = () => {} }) {
   const keyMsg = k => ({ method: 'ms.remote.control', params: { Cmd: 'Click', DataOfCmd: k, Option: 'false', TypeOfRemote: 'SendRemoteKey' } });
   // Formas de abrir el navegador con una dirección: cambia según el año de la tele.
   // Se prueban por orden y se recuerda la que funciona (la página de la tele avisa al cargar).
-  const LAUNCHERS = [
-    { id: 'tizen', appId: 'org.tizen.browser', type: 'NATIVE_LAUNCH' },        // 2016-2018
-    { id: 'internet', appId: '3201907018807', type: 'DEEP_LINK' },             // 2019 en adelante (app «Internet»)
-    { id: 'internet-n', appId: '3201907018807', type: 'NATIVE_LAUNCH' },
-    { id: 'tizen-dl', appId: 'org.tizen.browser', type: 'DEEP_LINK' }
-  ];
+  // El número de la app «Internet» cambia según el modelo: se le pregunta a la tele qué apps tiene.
+  const KNOWN_BROWSERS = ['org.tizen.browser', '3202010022079'];
+  async function browserIds(ip) {
+    const c = cfg() || {}, out = [];
+    const r = await remote(ip, [{ method: 'ms.channel.emit', params: { event: 'ed.installedApp.get', to: 'host' } }], { waitEvent: 'ed.installedApp.get' });
+    const apps = r.ok && r.data && Array.isArray(r.data.data) ? r.data.data : null;
+    if (apps) {
+      const hits = apps.filter(a => /internet|browser|navegador/i.test(String(a.name || '') + ' ' + String(a.appId || '')) && !/netflix/i.test(String(a.name || '')));
+      diag(`La tele tiene ${apps.length} apps; navegador: ${hits.length ? hits.map(a => a.name + ' (' + a.appId + ')').join(', ') : 'no lo encuentro'}`, hits.length ? null : false);
+      hits.forEach(a => out.push(String(a.appId)));
+    } else diag('La tele no da su lista de apps (' + (r.why || '¿?') + '): pruebo los navegadores conocidos', null);
+    if (c.browserId) out.unshift(c.browserId);
+    for (const id of KNOWN_BROWSERS) out.push(id);
+    return [...new Set(out)];
+  }
+  const launchersFor = ids => ids.flatMap(appId => [{ id: appId + ':dl', appId, type: 'DEEP_LINK' }, { id: appId + ':nl', appId, type: 'NATIVE_LAUNCH' }]);
   const launchMsg = (url, L) => ({ method: 'ms.channel.emit', params: { event: 'ed.apps.launch', to: 'host', data: { appId: L.appId, action_type: L.type, metaTag: url } } });
   let seenAt = 0, seenFor = '';
   const markSeen = aId => { seenAt = Date.now(); if (aId) seenFor = aId; };
@@ -112,7 +125,8 @@ function createTv({ store, port, log = () => {} }) {
   async function openPage1(ip, url, aId) {
     live.diag = [];
     const c = cfg() || {};
-    const order = LAUNCHERS.slice().sort((a, b) => (b.id === c.launcher) - (a.id === c.launcher));
+    const ids = await browserIds(ip);
+    const order = launchersFor(ids).sort((a, b) => (b.id === c.launcher) - (a.id === c.launcher));
     const seen = async (t0, n) => { for (let i = 0; i < n; i++) { await new Promise(res => setTimeout(res, 500)); if (seenFor === aId && seenAt >= t0) return true; } return false; };
     diag('Página: ' + url.replace(/k=[^&]+/, 'k=…').replace(/&a=.*/, ''));
     for (const L of order) {
@@ -123,11 +137,11 @@ function createTv({ store, port, log = () => {} }) {
       if (!r.ok) { diag('El mando de la tele no responde: ' + r.why, false); return r; }
       diag(`Abrir con ${L.appId} (${L.type}): la tele contesta «${r.answer}»`, r.answer === '200' ? null : false);
       if (r.answer === '404') continue;
-      if (await seen(t0, 20)) { diag('¡La página se ha abierto en la tele!', true); if (c.launcher !== L.id) { c.launcher = L.id; store.save(); onChange(true); } return { ok: true }; }
+      if (await seen(t0, 20)) { diag('¡La página se ha abierto en la tele!', true); if (c.launcher !== L.id) { c.launcher = L.id; c.browserId = L.appId; store.save(); onChange(true); } return { ok: true }; }
       diag('…pero la página no ha llegado a cargarse', false);
     }
     // Último recurso: abrir el navegador sin dirección (vuelve a la última página que tuviera abierta)
-    for (const id of ['org.tizen.browser', '3201907018807']) {
+    for (const id of ids) {
       const t0 = Date.now(), r = await req('POST', `http://${ip}:${P_INFO}/api/v2/applications/${id}`, 10000);
       diag(`Abrir el navegador ${id} tal cual: ${r.status || 'sin respuesta'}`, r.status === 200 ? null : false);
       if (r.status === 200 && await seen(t0, 16)) { diag('¡La página se ha abierto en la tele!', true); return { ok: true }; }

@@ -430,7 +430,7 @@
           <div class="spk-card ${tv.power === 'on' ? 'on' : ''}"><div class="spk-ic">📺</div><div class="grow"><b>${pw[0]} ${pw[1]}</b><br><small class="muted">${busy || (tv.model ? tv.model + ' · ' : '') + tv.ip}</small></div></div>
           ${tv.error ? html`<div class="pwarn">⚠️ ${tv.error}</div>` : ''}
           <button class="btn glass press primary block" data-act="tv-test" ${tv.busy ? 'disabled' : ''}>📣 Probar un aviso en la tele</button>
-          <div class="grid2"><button class="btn glass press" data-act="tv-on">⏻ Encender</button><button class="btn glass press" data-act="tv-off">⏼ Apagar</button></div>
+          <div class="grid2"><button class="btn glass press" data-act="tv-on">🔌 Encender</button><button class="btn glass press" data-act="tv-off">💤 Apagar</button></div>
         </section>
         ${(tv.diag || []).length ? html`<section class="sec glass"><header><h2>🔎 Qué ha pasado</h2></header>
           <div class="tv-diag">${tv.diag.map(d => html`<div class="${d.ok === true ? 'ok' : d.ok === false ? 'bad' : ''}"><b>${d.ok === true ? '✅' : d.ok === false ? '❌' : '•'}</b> ${d.txt}</div>`)}</div></section>` : ''}
