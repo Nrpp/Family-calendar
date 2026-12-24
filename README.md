@@ -202,7 +202,7 @@ Los calendarios externos (ICS) también tienen tipo: por ejemplo, el calendario 
 
 Si un evento (de la app o de un calendario ICS) empieza por la inicial de alguien y un guion, como «A-Dentista»,
 se asigna a esa persona y se ve como «Dentista». Valen varias: «AP-Cine» o «A/P-Cine». Si dos personas empiezan por
-la misma letra, ponle a una otra inicial en *Ajustes → Familia → (la persona) → Inicial en los calendarios*.
+la misma letra, cada uno puede elegir la suya tocando su avatar (arriba a la derecha del mando) o en *Ajustes → Familia*.
 Al guardar en Google desde la app se añade la inicial sola, para que no se pierda.
 
 ### Guardar eventos en tus calendarios de Google

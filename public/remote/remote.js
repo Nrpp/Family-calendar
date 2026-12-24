@@ -856,6 +856,42 @@
     });
   }
 
+  // ---------------------------------------------------------------- mi perfil (botón del avatar)
+  const firstLetter = m => (m.name || '').normalize('NFD').replace(/[^A-Za-z]/g, '').charAt(0).toUpperCase();
+  function profileSheet() {
+    const m = meM(); if (!m) return;
+    const draw = host => {
+      const st = S(), cur = mem(m.id) || m, map = FC.initialsMap(st);
+      const mine = Object.keys(map).find(k => map[k] === cur.id) || '';
+      const own = (cur.initial || firstLetter(cur)).toUpperCase();
+      const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
+      const owner = L => (st.members || []).find(x => x.id !== cur.id && ((x.initial || firstLetter(x)).toUpperCase() === L));
+      $('.prof-body', host).innerHTML = html`
+        <div class="prof-head">${avatar(cur, 'lg')}<div><h2 style="margin:0">${cur.name}</h2><small class="muted">Este móvil es de ${cur.name}</small></div></div>
+        <div class="tag">🔤 Mi inicial en los calendarios</div>
+        <div class="ini-now ${mine ? '' : 'bad'}"><b>${mine || own}</b><span>${mine ? html`Un evento «<b>${mine}-Dentista</b>» será tuyo y se verá como «Dentista»` : html`La «${own}» la comparte ${(owner(own) || {}).name || 'otra persona'}: elige otra para que funcione`}</span></div>
+        <div class="ini-grid">${letters.map(L => { const o = owner(L), on = L === own; return html`<button type="button" class="ini ${on ? 'on' : ''} ${o ? 'taken' : ''}" data-ini="${L}" title="${o ? 'La usa ' + o.name : ''}">${L}${o ? html`<i>${o.emoji}</i>` : ''}</button>`; })}</div>
+        ${cur.initial ? html`<button type="button" class="btn sm glass press" data-ini="">Volver a la primera letra de mi nombre (${firstLetter(cur)})</button>` : ''}
+        <button type="button" class="btn glass press block" data-prof="edit">✏️ Editar mi perfil (nombre, emoji, color, cumpleaños)</button>
+        <button type="button" class="btn glass press block" data-prof="switch">🔄 Cambiar de persona</button>
+        <button type="button" class="btn glass press block" data-close>Cerrar</button>`.s;
+    };
+    sheet(html`<div class="prof-body col"></div>`, null, (host, close) => {
+      draw(host);
+      host.addEventListener('click', e => {
+        const b = e.target.closest('[data-ini],[data-prof]'); if (!b) return;
+        if (b.dataset.prof === 'edit') { close(); memberSheet(mem(m.id)); return; }
+        if (b.dataset.prof === 'switch') { close(); me = ''; localStorage.removeItem('fc_me'); render(); return; }
+        const L = b.dataset.ini;
+        if (L && b.classList.contains('taken') && !confirm(`La «${L}» ya la usa ${b.title.replace('La usa ', '')}. Si la eliges, esa letra no asignará a nadie hasta que uno de los dos cambie. ¿Seguir?`)) return;
+        FC.update('members', m.id, { initial: L && L !== firstLetter(mem(m.id)) ? L : '' });
+        FC.play('pop');
+        setTimeout(() => draw(host), 120);
+        toast(L ? `Tu inicial ahora es «${L}» ✨` : 'Usando la primera letra de tu nombre');
+      });
+    });
+  }
+
   // Aviso si la inicial de esta persona choca con la de otra
   function iniWarn(m) {
     if (!m || !m.id) return '';
@@ -1304,7 +1340,7 @@
     }
   };
 
-  $('#me-btn').addEventListener('click', () => { me = ''; localStorage.removeItem('fc_me'); render(); });
+  $('#me-btn').addEventListener('click', () => { if (meM()) profileSheet(); else { me = ''; localStorage.removeItem('fc_me'); render(); } });
 
   // ------------------------------------------------------------------ eventos del servidor
   const myAnns = new Map();
