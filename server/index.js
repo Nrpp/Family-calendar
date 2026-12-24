@@ -37,6 +37,25 @@ function lanAddresses() {
   return out;
 }
 
+const loopback = a => a === '127.0.0.1' || a === '::1' || a === '::ffff:127.0.0.1';
+// ¿Llega desde Internet a través de un túnel o proxy (Cloudflare Tunnel, nginx…)?
+function viaProxy(req) {
+  const h = req.headers;
+  return !!(h['x-forwarded-for'] || h['cf-connecting-ip'] || h['cf-ray'] || h['x-real-ip'] || h['forwarded']);
+}
+// IP real del cliente (las cabeceras solo se creen si la conexión viene del propio equipo, que es el túnel)
+function clientIp(req) {
+  const a = req.socket.remoteAddress || '';
+  if (loopback(a) && viaProxy(req)) return String(req.headers['cf-connecting-ip'] || String(req.headers['x-forwarded-for'] || '').split(',')[0] || req.headers['x-real-ip'] || a).trim();
+  return a;
+}
+// ¿Es un móvil de la WiFi de casa? (no pasa por un proxy y la dirección es privada)
+function isLan(req) {
+  if (viaProxy(req)) return false;
+  const a = String(req.socket.remoteAddress || '').replace(/^::ffff:/, '');
+  return loopback(a) || /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|fe80:|fc|fd)/i.test(a);
+}
+const https = req => req.headers['x-forwarded-proto'] === 'https' || /https/.test(String(req.headers['cf-visitor'] || ''));
 function isLocal(req) {
   const a = req.socket.remoteAddress || '';
   if (!(a === '127.0.0.1' || a === '::1' || a === '::ffff:127.0.0.1')) return false;
@@ -123,29 +142,40 @@ async function refreshIcs() {
 
 // ---------------------------------------------------------------- HTTP
 const failed = new Map(); // intentos de PIN fallidos por IP
+const outsideFails = { n: 0, t: Date.now() }; // fallos desde Internet, entre todas las IP
 
 async function handleApi(req, res, url) {
   const p = url.pathname;
   const st = S();
 
   if (p === '/api/login' && req.method === 'POST') {
-    const ip = req.socket.remoteAddress || '';
+    const ip = clientIp(req), lan = isLan(req);
     const f = failed.get(ip) || { n: 0, t: Date.now() };
     if (Date.now() - f.t > 5 * 60e3) { f.n = 0; f.t = Date.now(); }
-    if (f.n >= 15) return send(res, 429, { error: 'Demasiados intentos. Espera unos minutos.' });
+    if (f.n >= (lan ? 15 : 6)) return send(res, 429, { error: 'Demasiados intentos. Espera unos minutos.' });
+    // Desde Internet, además, un límite común para todos: frena a quien pruebe desde muchas IP
+    if (!lan) {
+      if (Date.now() - outsideFails.t > 15 * 60e3) { outsideFails.n = 0; outsideFails.t = Date.now(); }
+      if (outsideFails.n >= 30) return send(res, 429, { error: 'Demasiados intentos desde fuera de casa. Prueba dentro de un rato.' });
+    }
     const body = await readBody(req).catch(() => ({}));
-    if (String(body.pin || '') !== String(st.settings.pin)) { f.n++; failed.set(ip, f); return send(res, 401, { error: 'PIN incorrecto' }); }
+    if (String(body.pin || '') !== String(st.settings.pin)) { f.n++; failed.set(ip, f); if (!lan) outsideFails.n++; return send(res, 401, { error: 'PIN incorrecto' }); }
+    if (!lan && String(st.settings.pin).length < 6) {
+      return send(res, 403, { error: 'Para usar el mando fuera de casa, el PIN tiene que tener 6 cifras o más. Cámbialo en Más → Ajustes estando en la WiFi de casa.' });
+    }
     failed.delete(ip);
     const token = crypto.randomBytes(18).toString('base64url');
     store.secrets.tokens[token] = { created: Date.now(), ua: String(req.headers['user-agent'] || '').slice(0, 120) };
     store.save();
-    return send(res, 200, { token }, 'application/json', { 'Set-Cookie': `fc_token=${token}; Path=/; Max-Age=31536000; SameSite=Lax` });
+    return send(res, 200, { token }, 'application/json', { 'Set-Cookie': `fc_token=${token}; Path=/; Max-Age=31536000; SameSite=Lax; HttpOnly${https(req) ? '; Secure' : ''}` });
   }
 
-  if (p === '/api/session') return send(res, 200, { ok: isAuthed(req, url), local: isLocal(req) });
+  if (p === '/api/session') return send(res, 200, { ok: isAuthed(req, url), local: isLocal(req), lan: isLan(req) });
 
   if (!isAuthed(req, url)) return send(res, 401, { error: 'No autorizado' });
 
+  // Desde Internet solo se ofrece el mando: nada que sea propio de la pantalla
+  if (viaProxy(req) && (p === '/api/pairqr' || p === '/api/wifiqr' || p === '/api/export' || p === '/api/import')) return send(res, 403, { error: 'Solo desde casa' });
   if (p === '/api/info') {
     return send(res, 200, { remoteUrl: remoteUrl(), addresses: lanAddresses(), hostname: os.hostname(), port: PORT, version: require('../package.json').version });
   }
@@ -241,7 +271,15 @@ function serveStatic(req, res, url) {
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('X-Frame-Options', 'DENY');
   try {
+    // Desde Internet solo se ve el mando: la pantalla del calendario queda para casa
+    if (viaProxy(req) && (url.pathname === '/display' || url.pathname.startsWith('/display/'))) {
+      res.writeHead(302, { Location: '/remote/' });
+      return res.end();
+    }
     if (url.pathname === '/') {
       res.writeHead(302, { Location: isLocal(req) ? '/display/' : '/remote/' });
       return res.end();
@@ -269,6 +307,9 @@ function broadcastCol(col) {
 
 server.on('upgrade', (req, socket, head) => {
   const url = new URL(req.url, 'http://x');
+  // Evita que otra web abra la conexión en nombre de un móvil ya emparejado
+  const origin = req.headers.origin;
+  if (origin) { let oh = ''; try { oh = new URL(origin).host; } catch (e) {} if (oh !== req.headers.host) { socket.write('HTTP/1.1 403 Forbidden\r\n\r\n'); return socket.destroy(); } }
   if (url.pathname !== '/ws' || !isAuthed(req, url)) { socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n'); return socket.destroy(); }
   wss.handleUpgrade(req, socket, head, ws => {
     ws.role = url.searchParams.get('role') || (isLocal(req) ? 'display' : 'remote');

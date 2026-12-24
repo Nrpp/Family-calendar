@@ -32,12 +32,17 @@
       history.replaceState(null, '', location.pathname);
     }
     const r = await fetch('/api/session', { headers: FC.token ? { Authorization: 'Bearer ' + FC.token } : {} }).then(r => r.json()).catch(() => ({ ok: false }));
+    onLan = r.lan !== false;
     if (r.ok) return start();
     showPin();
   }
-  async function login(pin) {
+  let onLan = true;
+  async function login(pin, quiet) {
     const r = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pin }) });
-    if (!r.ok) return false;
+    if (!r.ok) {
+      if (!quiet && r.status !== 401) { const e = await r.json().catch(() => ({})); if (e.error) toast(e.error, 'bad'); }
+      return false;
+    }
     const { token } = await r.json();
     FC.token = token; localStorage.setItem('fc_token', token);
     return true;
@@ -48,7 +53,8 @@
     const draw = () => {
       gate.innerHTML = html`<div class="gate-card glass"><div class="big-emoji">🏡</div><h2>Mando familiar</h2>
         <p class="muted" style="margin:0">Escribe el PIN que aparece en la pantalla del calendario (Más → Conecta tu móvil).</p>
-        <div class="pin-dots">${[0, 1, 2, 3].map(i => html`<i class="${i < pin.length ? 'on' : ''}"></i>`)}</div>
+        <div class="pin-dots">${[...Array(Math.max(onLan ? 4 : 6, pin.length))].map((_, i) => html`<i class="${i < pin.length ? 'on' : ''}"></i>`)}</div>
+        ${onLan ? '' : html`<p class="muted" style="margin:0;font-size:.85rem">Fuera de casa: escribe el PIN y pulsa ✓</p>`}
         <div class="keypad">${[1, 2, 3, 4, 5, 6, 7, 8, 9, '⌫', 0, '✓'].map(k => html`<button class="glass press" data-k="${k}">${k}</button>`)}</div></div>`.s;
     };
     draw();
@@ -59,10 +65,11 @@
       if (k === '✓') { if (pin.length < 4 || !(await login(pin))) return fail(); return start(); }
       if (k === '⌫') pin = pin.slice(0, -1); else if (pin.length < 8) pin += k;
       draw();
-      // Se prueba automáticamente a partir de 4 cifras (los PIN pueden tener de 4 a 8)
-      if (pin.length >= 4) {
+      // En la WiFi de casa se prueba solo a partir de 4 cifras (los PIN pueden tener de 4 a 8).
+      // Desde fuera hay que pulsar ✓: los intentos fallidos están muy limitados.
+      if (onLan && pin.length >= 4) {
         const tried = pin;
-        if (await login(tried)) return start();
+        if (await login(tried, tried.length < 8)) return start();
         if (tried.length === 8) fail();
       }
     };
@@ -352,6 +359,7 @@
         <section class="sec glass"><header><h2>🔐 Seguridad</h2></header>
           <div class="row"><span class="grow">Pedir PIN a los móviles</span><label class="switch"><input type="checkbox" ${s.requirePin ? 'checked' : ''} data-setbool="requirePin"><span></span></label></div>
           <label class="field">PIN<input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="8" value="${s.pin}" data-set="pin"></label>
+          ${String(s.pin || '').length < 6 ? html`<small class="muted">Para usar el mando fuera de casa el PIN debe tener 6 cifras o más.</small>` : ''}
           <button class="btn glass press danger" data-act="revoke">Desconectar todos los móviles</button></section>
         <section class="sec glass"><header><h2>💾 Copia de seguridad</h2></header>
           <a class="btn glass press" href="/api/export?token=${encodeURIComponent(FC.token)}" download>⬇️ Descargar copia</a>

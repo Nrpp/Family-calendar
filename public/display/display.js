@@ -71,6 +71,32 @@
     el.dataset.glass = '1';
     prerenderSoon();
   }
+  // Que nada salga cortado: lo que no cabe entero en una tarjeta se esconde y se indica «+N más».
+  function fitCards(root) {
+    for (const body of root.querySelectorAll('[data-fit]')) {
+      body.querySelectorAll('.fit-more').forEach(x => x.remove());
+      body.querySelectorAll('[data-fithide]').forEach(x => { x.hidden = false; delete x.dataset.fithide; });
+      if (body.scrollHeight <= body.clientHeight + 1) continue;
+      const agenda = body.dataset.fit === 'agenda';
+      let hiddenN = 0, guard = 200;
+      const items = () => agenda ? [...body.querySelectorAll('.ev:not([hidden])')] : [...body.children].filter(x => !x.hidden && !x.classList.contains('fit-more'));
+      const more = document.createElement('div'); more.className = 'more fit-more';
+      body.appendChild(more);
+      while (body.scrollHeight > body.clientHeight + 1 && guard--) {
+        const list = items(); if (list.length <= 1) break;
+        const last = list[list.length - 1];
+        last.hidden = true; last.dataset.fithide = '1'; hiddenN++;
+        if (agenda) {
+          const g = last.closest('.day-group');
+          if (g && !g.querySelector('.ev:not([hidden])')) { g.hidden = true; g.dataset.fithide = '1'; g.querySelectorAll('.more').forEach(m => { m.hidden = true; m.dataset.fithide = '1'; }); }
+        }
+        more.textContent = `+${hiddenN} más`;
+      }
+      if (!hiddenN) more.remove();
+    }
+  }
+  window.addEventListener('resize', () => { const el = panes[current]; if (el) fitCards(el); });
+
   function schedule(isNew) {
     if (isNew) fresh = true;
     if (raf) return;
@@ -88,6 +114,7 @@
     } else if (el.dataset.glass) Glass.refresh();
     delete el.dataset.glass;
     prerenderSoon();
+    fitCards(el);
     const v = el.firstElementChild;
     if (v) {
       v.classList.remove('anim');
@@ -120,7 +147,7 @@
         const list = occ.filter(o => o.start < addDays(d, 1) && o.end > d && (i === 0 || sameDay(o.start, d) || o.allDay));
         if (i < 2 || list.length) groups.push({ d, list });
       }
-      let budget = 13;
+      let budget = 30;
       const agenda = groups.map(g => {
         if (budget <= 0) return '';
         const items = g.list.slice(0, Math.max(1, budget));
@@ -130,34 +157,39 @@
           ${g.list.length > items.length ? html`<div class="more">+${g.list.length - items.length} más</div>` : ''}</div>`;
       });
 
-      const notes = (st.notes || []).filter(n => !n.expires || n.expires >= ymd(now)).slice().sort((a, b) => (b.pinned - a.pinned) || (b.created - a.created)).slice(0, 4);
+      const notes = (st.notes || []).filter(n => !n.expires || n.expires >= ymd(now)).slice().sort((a, b) => (b.pinned - a.pinned) || (b.created - a.created)).slice(0, 8);
       const today = ymd(now), tomorrow = ymd(addDays(now, 1));
       const meal = (d, slot) => ((st.meals || []).find(m => m.date === d && m.slot === slot) || {}).text;
-      const tips = FC.smartTips(st, FC.weather).slice(0, 4);
+      const tips = FC.smartTips(st, FC.weather).slice(0, 6);
       const [quote, author] = FC.quoteOfDay();
       const moods = (st.moods || {})[today] || {};
       const pend = (st.shopping || []).filter(x => !x.done);
 
       return html`<div class="home view-inner" style="height:100%">
         <section class="card glass agenda"><header><h2>📅 Agenda</h2><span class="chip">${occ.filter(o => sameDay(o.start, now) && !o.allDay && o.end > now).length} hoy</span></header>
-          <div class="body">${agenda}</div></section>
+          <div class="body" data-fit="agenda">${agenda}</div></section>
+        <div class="stack">
         <section class="card glass wx">${weatherCard()}</section>
-        <section class="card glass tips"><header><h2>🧠 Asistente</h2></header><div class="body">
+        <section class="card glass tips grow"><header><h2>🧠 Asistente</h2></header><div class="body" data-fit>
           ${tips.length ? tips.map(t => html`<div class="tip-row"><i>${t.icon}</i><span>${t.text}</span></div>`) : html`<div class="tip-row"><i>💬</i><span><b>«${quote}»</b> <span class="muted">— ${author}</span></span></div>`}
         </div></section>
-        <section class="card glass menu"><header><h2>🍽️ Menú</h2><span class="chip">🛒 ${pend.length} en la lista</span></header><div class="body">
-          <div class="tip-row"><i>🥗</i><span><span class="tag">Hoy comida</span><br>${meal(today, 'comida') || '—'}</span></div>
-          <div class="tip-row"><i>🍲</i><span><span class="tag">Hoy cena</span><br>${meal(today, 'cena') || '—'}</span></div>
-          <div class="tip-row"><i>📆</i><span><span class="tag">Mañana</span><br>${[meal(tomorrow, 'comida'), meal(tomorrow, 'cena')].filter(Boolean).join(' · ') || '—'}</span></div>
-        </div></section>
-        <section class="card glass notes-mini"><header><h2>📝 Notas</h2><span class="chip">${(st.notes || []).length}</span></header><div class="body">
+        <section class="card glass menu"><header><h2>🍽️ Menú</h2><span class="chip">🛒 ${pend.length} en la lista</span></header>
+          <div class="meal-row">
+            <div><span class="tag">🥗 Comida</span><b>${meal(today, 'comida') || '—'}</b></div>
+            <div><span class="tag">🍲 Cena</span><b>${meal(today, 'cena') || '—'}</b></div>
+            <div><span class="tag">📆 Mañana</span><b>${[meal(tomorrow, 'comida'), meal(tomorrow, 'cena')].filter(Boolean).join(' · ') || '—'}</b></div>
+          </div></section>
+        </div>
+        <div class="stack">
+        <section class="card glass notes-mini grow"><header><h2>📝 Notas</h2><span class="chip">${(st.notes || []).length}</span></header><div class="body" data-fit>
           ${notes.length ? notes.map(miniNote) : html`<div class="empty">Escribe una nota desde el móvil ✍️</div>`}
         </div></section>
-        <section class="card glass family-mini"><header><h2>💞 Familia</h2></header><div class="body">
+        <section class="card glass family-mini"><header><h2>💞 Familia</h2></header><div class="body fam-body">
           ${(st.members || []).slice(0, 4).map(m => html`<div class="fam-row">${avatar(m)}<b>${m.name}</b><span class="mood">${moods[m.id] || ''}</span>
             <span class="pts">⭐ ${FC.points(st, m.id)}</span></div>`)}
           <div class="qod muted">💬 ${FC.questionOfDay()}</div>
         </div></section>
+        </div>
       </div>`;
     },
 

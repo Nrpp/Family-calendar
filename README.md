@@ -171,9 +171,31 @@ npm install && npm start
 
 Abre `http://localhost:3000/display/` (pantalla) y, desde el móvil en la misma WiFi, `http://IP-DEL-ORDENADOR:3000/remote/`.
 
-### Usarlo fuera de casa
-El mando funciona en la WiFi de casa. Para usarlo desde fuera, lo más sencillo y seguro es instalar
-[Tailscale](https://tailscale.com) en la Pi y en los móviles (no abras el puerto en el router).
+### Usarlo fuera de casa (con tu dominio en Cloudflare)
+
+Con un **túnel de Cloudflare** el mando se abre en tu dominio (p. ej. `https://tudominio.com`) desde cualquier sitio,
+sin abrir puertos en el router. Desde fuera **solo se ve el mando**: la pantalla del calendario, el QR de
+emparejar y la WiFi de invitados se quedan en casa.
+
+1. **Pon un PIN de 6 cifras o más** (en el móvil: *Más → Ajustes → PIN*). Desde fuera no se acepta uno más corto,
+   y tras unos pocos fallos se bloquea un rato.
+2. En el panel de Cloudflare ve a **Networking → Tunnels → Create a tunnel**, ponle un nombre (`calendario`),
+   elige **Debian** y copia el comando que te da (`sudo cloudflared service install eyJ...`).
+3. En la Raspberry, pega solo el token (lo que empieza por `eyJ`):
+
+   ```bash
+   bash scripts/tunel-cloudflare.sh eyJ...TU_TOKEN...
+   ```
+4. Vuelve al panel → tu túnel → **Routes → Add route → Published application**:
+   - *Subdomain*: vacío para que salga en la página principal (o p. ej. `calendario`)
+   - *Domain*: tu dominio
+   - *Service URL*: `http://localhost:3000`
+
+   Si tu dominio ya tenía una web en la página principal, Cloudflare avisará de que el nombre ya existe:
+   tienes que quitar antes ese registro DNS (o el dominio personalizado de Pages), y la web antigua dejará
+   de verse. Si quieres conservarla, usa un subdominio.
+
+Para comprobarlo o quitarlo: `bash scripts/tunel-cloudflare.sh estado` · `bash scripts/tunel-cloudflare.sh quitar`.
 
 ## 🛠️ Estructura
 
@@ -181,11 +203,12 @@ El mando funciona en la WiFi de casa. Para usarlo desde fuera, lo más sencillo 
 server/index.js      HTTP + WebSocket, acciones (votos, ruleta, avisos, puntos…), tiempo e ICS
 server/store.js      almacén JSON con escrituras atómicas (cuida la tarjeta SD)
 server/ics.js        importador ICS (RRULE, EXDATE, día completo, zonas horarias)
+server/usbphotos.js  carpeta de fotos del USB
 public/shared/       glass.js (motor Liquid Glass), core.js (sync, fechas, recurrencias), board.js (pizarra), ui.css
 public/display/      la pantalla de la Pi
 public/remote/       el mando del móvil
 docs/img/            capturas de este README
-scripts/             instalador, control (calendario.sh) y lanzador kiosco
+scripts/             instalador, control (calendario.sh), lanzador kiosco y túnel de Cloudflare
 ```
 
 Variables de entorno: `PORT` (por defecto 3000) y `FC_DATA_DIR` (carpeta de datos).
