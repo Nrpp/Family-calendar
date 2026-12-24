@@ -502,12 +502,14 @@
           let m; try { m = JSON.parse(e.data); } catch (_) { return; }
           if (m.t === 'hello') {
             if (checkVersion(m.v)) return;
-            this.state = m.state; this.weather = m.weather; this.presence = m.presence || null; this.speaker = m.speaker || null; this.offset = m.serverTime - Date.now();
+            this.state = m.state; this.weather = m.weather; this.presence = m.presence || null; this.speaker = m.speaker || null; this.tv = m.tv || null; this.offset = m.serverTime - Date.now();
             this.connected = true; this.emit('connected', m); this.emit('change', '*');
           } else if (m.t === 'col') {
             if (this.state) { this.state[m.col] = m.value; this.emit('change', m.col); }
           } else if (m.t === 'weather') {
             this.weather = m.weather; this.emit('change', 'weather');
+          } else if (m.t === 'tv') {
+            this.tv = m.s; this.emit('tv', m.s);
           } else if (m.t === 'speaker') {
             this.speaker = m.s; this.emit('speaker', m.s);
           } else if (m.t === 'presence') {

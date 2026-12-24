@@ -94,6 +94,7 @@ function tokenOf(req, url) {
   return url.searchParams.get('token') || parseCookies(req).fc_token || (req.headers.authorization || '').replace(/^Bearer /, '');
 }
 
+function FC_familyTitle() { const st = S().settings || {}; const sur = String(st.familySurname || '').trim(); return sur ? 'Familia ' + sur : (st.familyName || 'Familia'); }
 function isAuthed(req, url) {
   if (isLocal(req)) return true;
   // «Pedir PIN» apagado solo vale en la WiFi de casa: desde Internet siempre hace falta un móvil emparejado
@@ -284,6 +285,13 @@ async function handleApi(req, res, url) {
   }
 
   if (p === '/api/version') return send(res, 200, { v: APP_VERSION }, undefined, NO_STORE);
+  // La página de la tele: solo en casa y con su clave (la tele no tiene PIN ni móvil emparejado)
+  if (p === '/api/tv/state') {
+    if (viaProxy(req) || url.searchParams.get('k') !== tv.key()) return send(res, 404, { error: 'No encontrado' });
+    const cur = tv.current(), a = cur && (announcements.find(x => x.id === cur.a.id) || cur.a);
+    const ms = (S().members || []).map(m => ({ id: m.id, name: m.name, emoji: m.emoji, color: m.color, photo: m.photo || '' }));
+    return send(res, 200, { a: a || null, until: cur ? cur.until : 0, family: FC_familyTitle(), members: ms, serverTime: Date.now() });
+  }
   if (p === '/api/session') return send(res, 200, { ok: isAuthed(req, url), local: isLocal(req), lan: isLan(req), pairOutside: !!S().settings.allowRemotePairing });
 
   if (!isAuthed(req, url)) return send(res, 401, { error: 'No autorizado' });
@@ -538,7 +546,7 @@ const server = http.createServer(async (req, res) => {
       S().settings.publicUrl = 'https://' + req.headers.host; store.save(); broadcastCol('settings');
     }
     // Desde Internet solo se ve el mando: la pantalla del calendario queda para casa
-    if (viaProxy(req) && (url.pathname === '/display' || url.pathname.startsWith('/display/'))) {
+    if (viaProxy(req) && (url.pathname === '/display' || url.pathname.startsWith('/display/') || url.pathname === '/tv' || url.pathname.startsWith('/tv/'))) {
       res.writeHead(302, { Location: '/remote/' });
       return res.end();
     }
@@ -597,6 +605,9 @@ function markLan(ws) {
 }
 const { createPresence } = require('./presence');
 const { createSpeaker } = require('./speaker');
+const { createTv } = require('./tv');
+const tv = createTv({ store, port: PORT });
+tv.onChange(cfgChanged => { broadcast({ t: 'tv', s: tv.snapshot() }); if (cfgChanged) broadcastCol('settings'); });
 const speaker = createSpeaker({ store, broadcast: m => broadcast(m), broadcastCol: c => broadcastCol(c) });
 const presence = createPresence({ store, broadcast: m => broadcast(m), lanSeen: id => lanSeenAt[id] || 0, audio: () => speaker.snapshot() });
 
@@ -604,7 +615,7 @@ wss.on('connection', ws => {
   ws.on('pong', () => { ws.isAlive = true; markLan(ws); });
   markLan(ws);
   ws.send(JSON.stringify({
-    t: 'hello', v: APP_VERSION, role: ws.role, serverTime: Date.now(), state: store.publicState(), weather, presence: presence.snapshot(), speaker: speaker.snapshot(),
+    t: 'hello', v: APP_VERSION, role: ws.role, serverTime: Date.now(), state: store.publicState(), weather, presence: presence.snapshot(), speaker: speaker.snapshot(), tv: tv.snapshot(),
     live: [...pendingStrokes.values()], announcements: announcements.filter(a => Date.now() - a.ts < 10 * 60e3)
   }));
   ws.on('message', raw => {
@@ -721,7 +732,9 @@ function handleAct(ws, m) {
       const ss = num(m.soundSec, -1, 600), sh = num(m.showSec, 0, 3600);
       if (ss !== undefined) a.soundSec = ss; if (sh !== undefined) a.showSec = sh;
       announcements.push(a); if (announcements.length > 20) announcements.shift();
+      a.tv = !!m.tv;
       broadcast(a);
+      tv.show(a).catch(() => {});
       notifier.announce(a, ws.token && store.secrets.tokens[ws.token] ? devId(ws.token) : null).catch(() => {});
       return;
     }
@@ -731,7 +744,16 @@ function handleAct(ws, m) {
       broadcast({ t: 'rsvp', annId: m.annId, memberId: m.memberId, answer: m.answer });
       return;
     }
-    case 'dismissAnnounce': broadcast({ t: 'dismissAnnounce', annId: m.annId }); return;
+    case 'dismissAnnounce': broadcast({ t: 'dismissAnnounce', annId: m.annId }); tv.dismiss(m.annId); return;
+    // Tele Samsung
+    case 'tvState': broadcast({ t: 'tv', s: tv.snapshot() }); return;
+    case 'tvScan': tv.scan(); return;
+    case 'tvPair': tv.pair(m.ip, m.name); return;
+    case 'tvTest': tv.test(); return;
+    case 'tvOn': tv.on(); return;
+    case 'tvOff': tv.off(); return;
+    case 'tvForget': tv.forget(); return;
+    case 'tvSet': tv.set(m.patch || {}); return;
     // ---- ¿quién está en casa? (Bluetooth)
     // ---- guardar o borrar en un calendario de Google (ICS con escritura)
     case 'gcalSave': {

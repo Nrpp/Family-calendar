@@ -216,6 +216,16 @@ ayuntamiento se puede añadir con el tipo Festivo. Esos días salen en rojo en e
 Inicio, y el móvil avisa la tarde antes. En los calendarios de festivos se ocultan las «celebraciones» (San Valentín,
 el cambio de hora…); se puede desactivar en cada uno.
 
+### Avisos en la tele (Samsung)
+
+Con una tele Samsung con Tizen (de 2016 o más nueva) en la misma WiFi, al mandar un aviso la Raspberry **enciende
+la tele**, abre en su navegador una página con el aviso en grande (y las respuestas «¡Voy!» en directo) y, al
+terminar, la vuelve a apagar si estaba apagada, o vuelve a lo que estabais viendo. Se configura en
+*Más → 📺 Tele*: activa en la tele «Encender con el móvil» (Ajustes → General → Red → Ajustes de red experto),
+busca la tele y pulsa «Permitir» en ella. Puedes elegir si salen todos los avisos, solo los que marques
+«📺 También en la tele» o ninguno, y cuánto tiempo se quedan. La página de la tele solo funciona dentro de casa y
+con una clave propia.
+
 ### Bienvenida en el móvil
 
 Al abrir la app (o al volver a ella después de 20 minutos) sale una bienvenida con tu foto, el tiempo, tu día,
@@ -348,6 +358,7 @@ server/notify.js     avisos push (lluvia, eventos por tipo, avisos de casa)
 server/presence.js   ¿quién está en casa? por Bluetooth
 server/calexport.js  los eventos en formato .ics para suscribirse desde el móvil
 server/gcal/         escribir en Google Calendar (script de Apps Script y conexión)
+server/tv.js         tele Samsung: buscar, emparejar, encender y enseñar los avisos (página en public/tv/)
 server/speaker.js    altavoz Bluetooth: buscar, emparejar, reconectar y elegir la salida de sonido
 public/shared/       glass.js (motor Liquid Glass), core.js (sync, fechas, recurrencias), board.js (pizarra), ui.css
 public/display/      la pantalla de la Pi

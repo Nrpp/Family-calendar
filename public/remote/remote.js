@@ -406,10 +406,41 @@
     { id: 'cuentas', icon: '⏳', label: 'Cuentas atrás' }, { id: 'capsula', icon: '💌', label: 'Cápsula del tiempo' },
     { id: 'pizarras', icon: '🖼️', label: 'Pizarras guardadas' }, { id: 'seguridad', icon: '🔐', label: 'Móviles y accesos' },
     { id: 'avisos', icon: '🔔', label: 'Avisos al móvil' }, { id: 'presencia', icon: '📡', label: '¿Quién está en casa?' },
-    { id: 'sonidos', icon: '🔊', label: 'Sonidos y altavoz' },
+    { id: 'sonidos', icon: '🔊', label: 'Sonidos y altavoz' }, { id: 'tele', icon: '📺', label: 'Tele' },
     { id: 'ajustes', icon: '⚙️', label: 'Ajustes' }
   ];
   const MASP = {
+    tele() {
+      const tv = FC.tv || {}, busy = tv.busy === 'pairing' ? 'Mira la tele y pulsa «Permitir» con el mando 📺' : tv.busy === 'on' ? 'Encendiendo la tele…' : tv.busy === 'showing' ? 'Enseñando un aviso en la tele…' : '';
+      if (!tv.configured) return html`<section class="sec glass"><header><h2>📺 Avisos en la tele</h2></header>
+        <p class="muted" style="margin:0">Con una tele <b>Samsung</b> (de 2016 o más nueva), cuando mandes un aviso la Raspberry <b>enciende la tele</b>, lo pone en grande y, al terminar, la deja como estaba.</p>
+        <ol class="gsteps">
+          <li>En la tele: <b>Ajustes → General → Red → Ajustes de red experto</b> → activa <b>«Encender con el móvil»</b> (en algunas: <i>Encendido con dispositivo móvil</i> o <i>IP remota</i>).</li>
+          <li>En la tele: <b>Ajustes → General → Administrador de dispositivos externos → Administrador de conexión de dispositivos</b> → Acceso: <b>«Primero preguntar»</b>.</li>
+          <li>Con la tele <b>encendida</b> y en la misma WiFi, pulsa Buscar y luego <b>«Permitir»</b> en la tele.</li>
+        </ol>
+        <button class="btn glass press primary block" data-act="tv-scan" ${tv.scanning || tv.busy ? 'disabled' : ''}>${tv.scanning ? html`<span class="spin"></span> Buscando teles…` : '🔍 Buscar la tele'}</button>
+        ${busy ? html`<div class="spk-busy"><span class="spin"></span> ${busy}</div>` : ''}
+        ${(tv.found || []).length ? html`<div class="list">${tv.found.map(d => html`<button class="item press spk-dev" data-tvpair="${d.ip}|${d.name}" ${tv.busy ? 'disabled' : ''}><span class="dev-ic">📺</span><span class="grow"><span class="t">${d.name}</span><br><small class="muted">${d.model ? d.model + ' · ' : ''}${d.ip}</small></span><b>Conectar ›</b></button>`)}</div>` : ''}
+        ${tv.error ? html`<div class="pwarn">⚠️ ${tv.error}</div>` : ''}
+        <form class="row st-form" data-form="tvip"><input name="ip" type="text" inputmode="decimal" placeholder="¿No sale? Escribe su IP (ej: 192.168.1.40)" pattern="\d+\.\d+\.\d+\.\d+"><button class="btn glass press">Conectar</button></form>
+        <small class="muted">La IP está en la tele: Ajustes → General → Red → Estado de red → Ajustes de IP.</small></section>`;
+      const pw = tv.power === 'on' ? ['🟢', 'Encendida'] : tv.power === 'standby' ? ['🟡', 'En espera'] : ['⚪', 'Apagada'];
+      return html`<section class="sec glass"><header><h2>📺 ${tv.name}</h2></header>
+          <div class="spk-card ${tv.power === 'on' ? 'on' : ''}"><div class="spk-ic">📺</div><div class="grow"><b>${pw[0]} ${pw[1]}</b><br><small class="muted">${busy || (tv.model ? tv.model + ' · ' : '') + tv.ip}</small></div></div>
+          ${tv.error ? html`<div class="pwarn">⚠️ ${tv.error}</div>` : ''}
+          <button class="btn glass press primary block" data-act="tv-test" ${tv.busy ? 'disabled' : ''}>📣 Probar un aviso en la tele</button>
+          <div class="grid2"><button class="btn glass press" data-act="tv-on">⏻ Encender</button><button class="btn glass press" data-act="tv-off">⏼ Apagar</button></div>
+        </section>
+        <section class="sec glass"><header><h2>⚙️ Cómo funciona</h2></header>
+          <div class="tag">¿Qué avisos salen en la tele?</div>
+          <div class="mchips">${[['all', '📣 Todos'], ['ask', '☑️ Solo si marco «En la tele»'], ['off', '🚫 Ninguno']].map(([k, l]) => html`<label class="mchip"><input type="radio" name="tvmode" value="${k}" ${tv.mode === k ? 'checked' : ''} data-tvset="mode"><span>${l}</span></label>`)}</div>
+          <label class="field">El aviso se queda en la tele<select data-tvset="showSec">${[[20, '20 segundos'], [30, '30 segundos'], [60, '1 minuto'], [120, '2 minutos'], [300, '5 minutos']].map(([n, l]) => html`<option value="${n}" ${+tv.showSec === n ? 'selected' : ''}>${l}</option>`)}</select></label>
+          <div class="row"><span class="grow">Si estaba apagada, apagarla al terminar<br><small class="muted">Si estabais viendo algo, vuelve a lo que estabais viendo</small></span><label class="switch"><input type="checkbox" ${tv.autoOff ? 'checked' : ''} data-tvset="autoOff"><span></span></label></div>
+          <small class="muted">Si cierras el aviso desde el móvil o la pantalla, también se quita de la tele.</small>
+          <button class="btn sm glass press danger" data-act="tv-forget">Olvidar esta tele</button>
+        </section>`;
+    },
     sonidos() {
       const st = S(), c = FC.soundCfg(st), sp = FC.speaker || {}, on = st.settings.sound !== false;
       const busy = sp.busy === 'pairing' ? 'Emparejando… (hasta 1 minuto)' : sp.busy === 'connecting' ? 'Conectando…' : '';
@@ -1024,6 +1055,7 @@
   }
 
   const spw = { open: false };
+  FC.on('tv', () => { if (tab === 'mas' && sub.mas === 'tele') schedule(true); });
   FC.on('speaker', () => { if (tab === 'mas' && sub.mas === 'sonidos') schedule(true); const sp = FC.speaker || {}; if (sp.connected && spw.waiting) { spw.waiting = false; spw.open = false; toast('¡Altavoz conectado! 🔊 Escucha…'); setTimeout(() => FC.act('soundTest', { name: 'arrive' }), 1200); } });
 
   // ---------------------------------------------------------------- foto de perfil: elegir, encuadrar y guardar pequeña
@@ -1216,6 +1248,8 @@
     } else if (kind === 'capsule') {
       if (fd.get('openDate') <= ymd(new Date())) return toast('Elige una fecha futura 🔮');
       FC.add('capsules', { message: fd.get('message').trim(), openDate: fd.get('openDate'), author: me }); f.reset(); toast('Cápsula sellada hasta el ' + fd.get('openDate') + ' 🔒');
+    } else if (kind === 'tvip') {
+      FC.act('tvPair', { ip: fd.get('ip').trim() });
     } else if (kind === 'mystatus') {
       setMyText(fd.get('text')); if (document.activeElement) document.activeElement.blur();
     } else if (kind === 'gcal') {
@@ -1406,6 +1440,7 @@
     else if (d.sndcfg) FC.merge('settings', { sounds: { [d.sndcfg]: d.bool ? t.checked : d.num ? +t.value : t.value } });
     else if (d.feedholi) FC.merge('settings', { icsFeeds: (S().settings.icsFeeds || []).map(f => f.id === d.feedholi ? Object.assign({}, f, { onlyHolidays: t.checked }) : f) });
     else if (d.welcomeopt) { localStorage.setItem(WEL_KEY, t.checked ? 'on' : 'off'); toast(t.checked ? 'Te saludaré al abrir 👋' : 'Entrarás directo al mando'); }
+    else if (d.tvset) FC.act('tvSet', { patch: { [d.tvset]: d.tvset === 'autoOff' ? t.checked : t.value } });
     else if (d.sndev) FC.merge('settings', { sounds: { events: { [d.sndev]: t.checked } } });
     else if (d.spkauto) FC.act('speakerAuto', { on: t.checked });
     else if (d.pres) FC.merge('settings', { presence: { [d.pres]: d.bool ? t.checked : d.num ? +t.value : t.value } });
@@ -1449,7 +1484,7 @@
   }
 
   document.addEventListener('click', e => {
-    const t = e.target.closest('[data-tab],[data-me],[data-sttext],[data-snd],[data-spkpair],[data-nav],[data-cal],[data-calmode],[data-screen],[data-ann],[data-timer],[data-mood],[data-act],[data-del],[data-edit],[data-showday],[data-pin],[data-react],[data-sub],[data-shop],[data-chore],[data-editchore],[data-give],[data-redeem],[data-step],[data-editroutine],[data-vote],[data-closepoll],[data-delphoto],[data-pickfolder],[data-newtype],[data-deltype],[data-feedicon],[data-copycal],[data-ptest],[data-pdel],[data-presmode],[data-pwmember],[data-pwos],[data-pwpick],[data-revoke],[data-secfilter],[data-editmember],[data-delfeed],[data-geo],[data-bcolor],[data-bsize],[data-btool],[data-bbg],[data-bact],[data-bload]');
+    const t = e.target.closest('[data-tab],[data-me],[data-sttext],[data-tvpair],[data-snd],[data-spkpair],[data-nav],[data-cal],[data-calmode],[data-screen],[data-ann],[data-timer],[data-mood],[data-act],[data-del],[data-edit],[data-showday],[data-pin],[data-react],[data-sub],[data-shop],[data-chore],[data-editchore],[data-give],[data-redeem],[data-step],[data-editroutine],[data-vote],[data-closepoll],[data-delphoto],[data-pickfolder],[data-newtype],[data-deltype],[data-feedicon],[data-copycal],[data-ptest],[data-pdel],[data-presmode],[data-pwmember],[data-pwos],[data-pwpick],[data-revoke],[data-secfilter],[data-editmember],[data-delfeed],[data-geo],[data-bcolor],[data-bsize],[data-btool],[data-bbg],[data-bact],[data-bload]');
     if (!t) return;
     const d = t.dataset, st = S();
     if (d.tab) { tab = d.tab; localStorage.setItem('fc_tab', tab); if (tab === 'mas') sub.mas = ''; $('#page').scrollTop = 0; render(); }
@@ -1462,6 +1497,7 @@
     else if (d.ann) { const [emoji, text] = d.ann.split('|'); FC.act('announce', { emoji, text, from: me, rsvp: true, sound: 'bell' }); toast('Aviso enviado 📣'); }
     else if (d.timer) { FC.act('timerAdd', { seconds: +d.timer * 60, label: `${d.timer} min`, by: me }); toast(`Temporizador de ${d.timer} min ⏲️`); }
     else if (d.sttext) setMyText(d.sttext);
+    else if (d.tvpair) { const [ip, ...n] = d.tvpair.split('|'); FC.act('tvPair', { ip, name: n.join('|') }); }
     else if (d.snd) { FC.act('soundTest', { name: d.snd }); toast('▶️ Sonando en la pantalla'); }
     else if (d.spkpair) { const [mac, ...n] = d.spkpair.split('|'); spw.waiting = true; FC.act('speakerPair', { mac, name: n.join('|') }); }
     else if (d.mood) {
@@ -1548,11 +1584,12 @@
     'announce-custom': () => sheet(html`<h2>📣 Aviso en la pantalla</h2><form class="col"><div class="row"><input name="emoji" type="text" value="📣" maxlength="4" style="width:4rem;text-align:center"><input name="text" type="text" placeholder="¡Bajad que nos vamos!" required maxlength="120"></div>
       <div class="row"><span class="grow">Pedir respuesta («¡Voy!»)</span><label class="switch"><input type="checkbox" name="rsvp" checked><span></span></label></div>
       <label class="field">Sonido<select name="sound"><option value="bell">🔔 Campana</option><option value="chime">🎐 Suave</option></select></label>
+      ${FC.tv && FC.tv.configured && FC.tv.mode !== 'off' ? html`<div class="row"><span class="grow">📺 También en la tele</span><label class="switch"><input type="checkbox" name="tv" ${FC.tv.mode === 'all' ? 'checked' : ''}><span></span></label></div>` : ''}
       <div class="grid2"><label class="field">Suena<select name="soundSec"><option value="">Como siempre</option>${ANN_SND.map(([n, l]) => html`<option value="${n}">${l}</option>`)}</select></label>
         <label class="field">En pantalla<select name="showSec"><option value="">Como siempre</option>${ANN_SHOW.map(([n, l]) => html`<option value="${n}">${l}</option>`)}</select></label></div>
       <small class="muted">«Como siempre» usa lo de Más → 🔊 Sonidos.</small>
       <button class="btn glass press primary block">Enviar</button></form>`,
-      fd => { FC.act('announce', { emoji: fd.get('emoji'), text: fd.get('text'), rsvp: fd.get('rsvp') === 'on', from: me, sound: fd.get('sound'), soundSec: fd.get('soundSec'), showSec: fd.get('showSec') }); toast('Aviso enviado 📣'); }),
+      fd => { FC.act('announce', { emoji: fd.get('emoji'), text: fd.get('text'), rsvp: fd.get('rsvp') === 'on', from: me, sound: fd.get('sound'), soundSec: fd.get('soundSec'), showSec: fd.get('showSec'), tv: fd.get('tv') === 'on' }); toast('Aviso enviado 📣'); }),
     'timer-custom': () => sheet(html`<h2>⏲️ Temporizador</h2><form class="col"><input name="label" type="text" placeholder="¿Para qué? (ej: Pasta 🍝)" maxlength="30">
       <div class="grid2"><label class="field">Minutos<input name="min" type="number" min="0" max="600" value="10"></label><label class="field">Segundos<input name="sec" type="number" min="0" max="59" value="0"></label></div>
       <button class="btn glass press primary block">Empezar</button></form>`,
@@ -1567,6 +1604,11 @@
       fd => { FC.merge('statuses', { [me]: { status: fd.get('status'), text: fd.get('text').trim(), ts: Date.now() } }); }),
     'sec-refresh': () => loadSecurity(),
     'push-on': () => pushOn(),
+    'tv-scan': () => FC.act('tvScan'),
+    'tv-test': () => { FC.act('tvTest'); toast('Mira la tele 📺 (si estaba apagada, tarda unos segundos)'); },
+    'tv-on': () => FC.act('tvOn'),
+    'tv-off': () => FC.act('tvOff'),
+    'tv-forget': () => { if (confirm('¿Olvidar esta tele?')) FC.act('tvForget'); },
     'ann-test': () => { FC.act('announce', { emoji: '📣', text: '¡Esto es una prueba!', from: me, rsvp: false, sound: 'bell' }); toast('Mira la pantalla 👀'); },
     'welcome-show': () => { const was = localStorage.getItem(WEL_KEY); localStorage.removeItem(WEL_KEY); showWelcome(); if (was) localStorage.setItem(WEL_KEY, was); },
     'fest-es': () => { const feeds = S().settings.icsFeeds || []; FC.merge('settings', { icsFeeds: feeds.concat([{ id: FC.uid(), name: 'Festivos de España', url: FEST_ES, type: 'festivo', onlyHolidays: true, memberId: '' }]) }); toast('Festivos añadidos 🎉 En un momento aparecen'); },

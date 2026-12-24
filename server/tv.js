@@ -1,0 +1,189 @@
+'use strict';
+// Tele Samsung (Tizen, 2016 o más nueva) en la red de casa: encenderla, abrir en su navegador la página
+// del aviso y, al terminar, dejarla como estaba.
+// - Encender: «Wake-on-LAN» (en la tele: «Encender con el móvil» activado).
+// - Órdenes: la API local de Samsung (puerto 8001 info, 8002 mando). La primera vez la tele pide permiso.
+// - FC_TV_TEST=1: usa ws:// y los puertos de FC_TV_PORTS ("info,mando") para probar con una tele simulada.
+const dgram = require('dgram');
+const http = require('http');
+const os = require('os');
+const crypto = require('crypto');
+const WebSocket = require('ws');
+
+const TEST = process.env.FC_TV_TEST === '1';
+const [P_INFO, P_CTRL] = (process.env.FC_TV_PORTS || '8001,8002').split(',').map(Number);
+const IP_RE = /^(\d{1,3}\.){3}\d{1,3}$/;
+const MAC_RE = /^[0-9A-F]{2}(:[0-9A-F]{2}){5}$/;
+const APP_NAME = Buffer.from('Calendario familiar').toString('base64');
+
+function getJson(url, timeout = 2500) {
+  return new Promise(resolve => {
+    const req = http.get(url, { timeout }, res => {
+      let b = ''; res.on('data', d => { b += d; if (b.length > 1e5) req.destroy(); });
+      res.on('end', () => { try { resolve(JSON.parse(b)); } catch (e) { resolve(null); } });
+    });
+    req.on('timeout', () => req.destroy()); req.on('error', () => resolve(null));
+  });
+}
+
+function lanIp() {
+  for (const list of Object.values(os.networkInterfaces())) for (const a of list || []) if (a.family === 'IPv4' && !a.internal) return a.address;
+  return '127.0.0.1';
+}
+
+function createTv({ store, port, log = () => {} }) {
+  const S = () => store.state;
+  const cfg = () => S().settings.tv || null; // { ip, mac, name, model, mode, autoOff, showSec }
+  const tok = () => (store.secrets.tvAuth || '');
+  const live = { power: '', busy: '', error: '', found: [], scanning: false, current: null, test: TEST };
+  let job = 0;
+
+  const key = () => { if (!store.secrets.tvKey) { store.secrets.tvKey = crypto.randomBytes(16).toString('base64url'); store.saveNow(); } return store.secrets.tvKey; };
+  const pageUrl = () => `http://${process.env.FC_TV_HOST || lanIp()}:${port}/tv/?k=${key()}`;
+  const snapshot = () => { const c = cfg() || {}; return { configured: !!c.ip, ip: c.ip || '', name: c.name || '', model: c.model || '', mode: c.mode || 'all', autoOff: c.autoOff !== false, showSec: c.showSec || 60,
+    power: live.power, busy: live.busy, error: live.error, found: live.found, scanning: live.scanning, showing: !!live.current, test: TEST }; };
+  let onChange = () => {};
+
+  async function info(ip) { return getJson(`http://${ip}:${P_INFO}/api/v2/`); }
+  async function power(ip) {
+    const i = await info(ip);
+    if (!i) return 'off';
+    return (i.device && i.device.PowerState) || 'on'; // las teles antiguas no lo dicen: si responde, está encendida
+  }
+
+  // Abre el canal del mando, manda las órdenes y lo cierra
+  function remote(ip, msgs, { wantToken = false, timeout = 8000 } = {}) {
+    return new Promise(resolve => {
+      const t = tok();
+      const url = TEST ? `ws://${ip}:${P_CTRL}/api/v2/channels/samsung.remote.control?name=${APP_NAME}${t ? '&token=' + t : ''}`
+        : `wss://${ip}:${P_CTRL}/api/v2/channels/samsung.remote.control?name=${APP_NAME}${t ? '&token=' + t : ''}`;
+      let ws, done = false;
+      const end = r => { if (done) return; done = true; clearTimeout(tm); setTimeout(() => { try { ws.close(); } catch (e) {} }, 600); resolve(r); };
+      const tm = setTimeout(() => end({ ok: false, why: wantToken ? 'No has aceptado en la tele a tiempo' : 'La tele no responde' }), timeout);
+      try { ws = new WebSocket(url, { rejectUnauthorized: false, handshakeTimeout: 5000 }); } catch (e) { return end({ ok: false, why: 'No se pudo conectar' }); }
+      ws.on('message', raw => {
+        let m; try { m = JSON.parse(raw); } catch (e) { return; }
+        if (m.event === 'ms.channel.connect') {
+          if (m.data && m.data.token) { store.secrets.tvAuth = String(m.data.token); store.save(); }
+          for (const x of msgs) ws.send(JSON.stringify(x));
+          end({ ok: true });
+        } else if (m.event === 'ms.channel.unauthorized') end({ ok: false, why: 'La tele no ha dado permiso. Pulsa «Permitir» cuando salga el aviso.' });
+      });
+      ws.on('error', () => end({ ok: false, why: 'La tele no responde' }));
+    });
+  }
+  const keyMsg = k => ({ method: 'ms.remote.control', params: { Cmd: 'Click', DataOfCmd: k, Option: 'false', TypeOfRemote: 'SendRemoteKey' } });
+  const launchMsg = url => ({ method: 'ms.channel.emit', params: { event: 'ed.apps.launch', to: 'host', data: { appId: 'org.tizen.browser', action_type: 'NATIVE_LAUNCH', metaTag: url } } });
+
+  function wol(mac) {
+    if (!MAC_RE.test(String(mac || '').toUpperCase())) return Promise.resolve(false);
+    const b = Buffer.alloc(102, 0xff), m = Buffer.from(mac.replace(/:/g, ''), 'hex');
+    for (let i = 0; i < 16; i++) m.copy(b, 6 + i * 6);
+    return new Promise(resolve => {
+      const s = dgram.createSocket('udp4');
+      s.on('error', () => { try { s.close(); } catch (e) {} resolve(false); });
+      s.bind(() => {
+        s.setBroadcast(true);
+        let n = 0; const go = () => { s.send(b, 9, '255.255.255.255', () => { if (++n < 4) setTimeout(go, 250); else { s.close(); resolve(true); } }); };
+        go();
+      });
+    });
+  }
+  async function turnOn() {
+    const c = cfg(); if (!c) return false;
+    if (await power(c.ip) === 'on') return true;
+    await wol(c.mac);
+    for (let i = 0; i < 20; i++) { await new Promise(r => setTimeout(r, 1000)); if (await power(c.ip) === 'on') return true; if (i === 6) await wol(c.mac); }
+    // En espera de red (sin Wake-on-LAN) a veces basta con la tecla de encender
+    if (await info(c.ip)) { await remote(c.ip, [keyMsg('KEY_POWER')]); await new Promise(r => setTimeout(r, 3000)); return (await power(c.ip)) === 'on'; }
+    return false;
+  }
+  async function turnOff() { const c = cfg(); if (c && await power(c.ip) === 'on') await remote(c.ip, [keyMsg('KEY_POWER')]); }
+
+  // Buscar teles Samsung: preguntas SSDP + el puerto 8001 de cada una
+  function scan() {
+    if (live.scanning) return;
+    live.scanning = true; live.error = ''; live.found = []; onChange();
+    const ips = new Set(), s = dgram.createSocket({ type: 'udp4', reuseAddr: true });
+    const q = Buffer.from('M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: "ssdp:discover"\r\nMX: 2\r\nST: urn:samsung.com:device:RemoteControlReceiver:1\r\n\r\n');
+    const q2 = Buffer.from(q.toString().replace('urn:samsung.com:device:RemoteControlReceiver:1', 'urn:dial-multiscreen-org:service:dial:1'));
+    s.on('message', (msg, r) => ips.add(r.address)); // se filtra después preguntando a cada una
+    s.on('error', () => {});
+    s.bind(() => { try { s.send(q, 1900, '239.255.255.250'); s.send(q2, 1900, '239.255.255.250'); setTimeout(() => { try { s.send(q, 1900, '239.255.255.250'); } catch (e) {} }, 800); } catch (e) {} });
+    if (process.env.FC_TV_SCAN) process.env.FC_TV_SCAN.split(',').forEach(ip => ips.add(ip));
+    setTimeout(async () => {
+      try { s.close(); } catch (e) {}
+      const out = [];
+      for (const ip of [...ips].slice(0, 30)) {
+        const i = await info(ip);
+        if (!i || !i.device) continue;
+        const d = i.device;
+        if (!/samsung|tizen/i.test(JSON.stringify(i))) continue;
+        out.push({ ip, name: String(d.name || i.name || 'Tele Samsung').replace(/^\[TV\]\s*/, '').slice(0, 40), model: String(d.modelName || d.model || '').slice(0, 30), mac: String(d.wifiMac || d.mac || '').toUpperCase(), power: d.PowerState || 'on' });
+      }
+      live.found = out; live.scanning = false;
+      if (!out.length) live.error = 'No encuentro ninguna tele Samsung. Tiene que estar encendida y en la misma WiFi. También puedes escribir su IP.';
+      onChange();
+    }, 3500);
+  }
+
+  async function pair(ip, name) {
+    ip = String(ip || '').trim(); if (!IP_RE.test(ip) || live.busy) return;
+    live.busy = 'pairing'; live.error = ''; onChange();
+    const i = await info(ip);
+    if (!i) { live.busy = ''; live.error = 'No contesta ninguna tele en ' + ip + '. ¿Está encendida?'; return onChange(); }
+    const d = i.device || {};
+    store.secrets.tvAuth = ''; // permiso nuevo para esta tele
+    const r = await remote(ip, [], { wantToken: true, timeout: 35000 });
+    live.busy = '';
+    if (!r.ok) { live.error = r.why; return onChange(); }
+    S().settings.tv = Object.assign({ mode: 'all', autoOff: true, showSec: 60 }, cfg() || {}, { ip, name: String(name || d.name || 'Tele').replace(/^\[TV\]\s*/, '').slice(0, 40), model: String(d.modelName || '').slice(0, 30), mac: String(d.wifiMac || '').toUpperCase() });
+    store.save(); live.found = []; live.power = 'on';
+    log('tele emparejada'); onChange(true);
+  }
+  function forget() { delete S().settings.tv; store.secrets.tvAuth = ''; store.save(); live.current = null; onChange(true); }
+
+  // Enseña un aviso en la tele y luego la deja como estaba
+  async function show(a, { force = false } = {}) {
+    const c = cfg(); if (!c || !c.ip) return;
+    const mode = c.mode || 'all';
+    if (!force && (mode === 'off' || (mode === 'ask' && !a.tv))) return;
+    const my = ++job;
+    live.current = { a, until: Date.now() + (c.showSec || 60) * 1000 }; live.busy = 'showing'; onChange();
+    const was = await power(c.ip);
+    if (live.current && live.current.a === a) live.current.was = was;
+    let ok = was === 'on' || await turnOn();
+    if (!ok) { live.error = 'No he podido encender la tele. Activa «Encender con el móvil» en sus ajustes de red.'; live.busy = ''; live.current = null; return onChange(); }
+    if (my !== job) return;
+    await new Promise(r => setTimeout(r, was === 'on' ? 0 : 2500)); // que termine de arrancar
+    const r = await remote(c.ip, [launchMsg(pageUrl() + '&a=' + encodeURIComponent(a.id))]);
+    if (!r.ok) { live.error = r.why; live.busy = ''; onChange(); }
+    else { live.error = ''; live.power = 'on'; onChange(); }
+    const ms = (c.showSec || 60) * 1000;
+    setTimeout(() => finish(my, was), ms);
+  }
+  async function finish(my, was) {
+    if (my !== job) return; // llegó otro aviso: manda el nuevo
+    live.current = null; live.busy = ''; onChange();
+    const c = cfg(); if (!c) return;
+    if (was !== 'on' && c.autoOff !== false) { await turnOff(); live.power = 'standby'; }
+    else await remote(c.ip, [keyMsg('KEY_EXIT')]); // cierra el navegador y vuelve a lo que estuviera viendo
+    onChange(); setTimeout(refresh, 4000);
+  }
+  function dismiss(annId) { const cur = live.current; if (cur && cur.a.id === annId) { const my = job; cur.until = Date.now() + 1500; setTimeout(() => finish(my, cur.was || 'on'), 1500); } }
+
+  async function refresh() { const c = cfg(); if (!c) return; const p = await power(c.ip); if (p !== live.power) { live.power = p; onChange(); } }
+  setTimeout(refresh, 5000); const iv = setInterval(refresh, 60e3); if (iv.unref) iv.unref();
+
+  return {
+    snapshot, scan, pair, forget, show, dismiss, key, pageUrl,
+    current: () => live.current,
+    test: () => show({ id: 'test-' + Date.now(), emoji: '📺', text: '¡Hola desde el calendario!', from: '', ts: Date.now(), answers: {}, tv: true }, { force: true }),
+    on: async () => { live.busy = 'on'; onChange(); const ok = await turnOn(); live.busy = ''; live.power = ok ? 'on' : live.power; if (!ok) live.error = 'No he podido encenderla. Activa «Encender con el móvil» en sus ajustes de red.'; onChange(); },
+    off: async () => { await turnOff(); live.power = 'standby'; onChange(); },
+    set: patch => { const c = cfg(); if (!c) return; for (const k of ['mode', 'autoOff', 'showSec']) if (k in patch) c[k] = k === 'showSec' ? Math.max(10, Math.min(1800, +patch[k] || 60)) : k === 'autoOff' ? !!patch[k] : ['all', 'ask', 'off'].includes(patch[k]) ? patch[k] : c[k]; store.save(); onChange(true); },
+    onChange: fn => { onChange = fn; }
+  };
+}
+
+module.exports = { createTv, lanIp };
