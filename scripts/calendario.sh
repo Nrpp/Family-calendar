@@ -71,7 +71,11 @@ status() {
 }
 
 case "${1:-estado}" in
-  iniciar) server_start; screen_open; echo "Calendario iniciado." ;;
+  iniciar)
+    if command -v fc-list >/dev/null && ! fc-list | grep -qi "emoji"; then
+      echo "Aviso: falta la fuente de emojis. Instálala con: sudo apt install fonts-noto-color-emoji"
+    fi
+    server_start; screen_open; echo "Calendario iniciado." ;;
   parar)   screen_close; server_stop; echo "Calendario parado." ;;
   estado)  status ;;
   arranque)

@@ -36,10 +36,22 @@
     };
   }
 
+  function lowGpu() {
+    try {
+      const gl = document.createElement('canvas').getContext('webgl');
+      if (!gl) return true;
+      const ext = gl.getExtension('WEBGL_debug_renderer_info');
+      const r = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+      return /VideoCore|V3D|VC4|Broadcom|llvmpipe|softpipe|SwiftShader|Mali-4/i.test(String(r));
+    } catch (e) { return false; }
+  }
   function detectQuality() {
     const ua = navigator.userAgent;
     const mobile = /Android|iPhone|iPad|Mobile/i.test(ua);
     if (!mobile && /armv7|armv8|aarch64|Raspbian/i.test(ua)) return 'lite'; // Raspberry Pi
+    // Chromium moderno oculta la arquitectura (dice «Linux x86_64» también en la Pi):
+    // se mira la GPU y la memoria. La Pi 3 usa VideoCore/V3D o render por software.
+    if (!mobile && (lowGpu() || (navigator.deviceMemory && navigator.deviceMemory <= 2))) return 'lite';
     if (!CSS.supports('backdrop-filter', 'blur(2px)') && !CSS.supports('-webkit-backdrop-filter', 'blur(2px)')) return 'lite';
     const chromium = /Chrome\//.test(ua) && !/Edg\/|OPR\//.test(ua) || /Edg\//.test(ua);
     if (mobile) return 'balanced';

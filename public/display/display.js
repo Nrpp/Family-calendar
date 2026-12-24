@@ -30,15 +30,47 @@
     $('#dock').innerHTML = html`${VIEWS.map(v => html`<button class="${v.id === current ? 'on' : ''}" data-go="${v.id}"><i>${v.icon}</i>${v.label}</button>`)}`.s;
   }
   function go(id) {
-    if (!VIEWS.some(v => v.id === id) || id === current) { if (id === current) schedule(true); return; }
-    unmountBoard();
+    if (!VIEWS.some(v => v.id === id)) return;
+    if (id === current) { dirty.add(id); schedule(); return; }
     current = id;
     renderDock();
     schedule(true);
   }
 
   // ------------------------------------------------------------------ render
+  // Cada apartado tiene su propio contenedor y se conserva al cambiar de apartado:
+  // solo se vuelve a dibujar si sus datos han cambiado (clave para que la Pi 3 vaya fluida).
   let raf = 0, fresh = false;
+  const panes = {};
+  const dirty = new Set(VIEWS.map(v => v.id));
+  function pane(id) {
+    if (!panes[id]) {
+      const el = document.createElement('div');
+      el.className = 'pane'; el.dataset.view = id;
+      $('#view').appendChild(el);
+      panes[id] = el;
+    }
+    return panes[id];
+  }
+  // Prepara en segundo plano los apartados ocultos que estén desactualizados, de uno en uno
+  // y solo cuando el navegador está libre: así el primer cambio de apartado también es instantáneo.
+  let idleT = 0;
+  const idle = window.requestIdleCallback || (fn => setTimeout(() => fn({ timeRemaining: () => 8 }), 50));
+  function prerenderSoon() {
+    clearTimeout(idleT);
+    idleT = setTimeout(() => idle(prerenderOne, { timeout: 4000 }), 1200);
+  }
+  function prerenderOne() {
+    if (!S() || saverOn) return;
+    const id = VIEWS.map(v => v.id).find(v => v !== current && v !== 'board' && dirty.has(v));
+    if (!id) return;
+    const el = pane(id);
+    el.hidden = true;
+    dirty.delete(id);
+    el.innerHTML = `<div class="view v-${id}">${(RENDER[id] || RENDER.home)().s}</div>`;
+    el.dataset.glass = '1';
+    prerenderSoon();
+  }
   function schedule(isNew) {
     if (isNew) fresh = true;
     if (raf) return;
@@ -46,15 +78,22 @@
   }
   function renderView() {
     if (!S()) return;
-    const host = $('#view');
-    if (current === 'board') { mountBoard(host); fresh = false; return; }
-    const fn = RENDER[current] || RENDER.home;
-    const out = fn();
-    const cls = 'view v-' + current;
-    host.innerHTML = `<div class="${cls}">${out.s}</div>`;
-    if (!fresh) host.firstChild.style.animation = 'none';
+    const el = pane(current);
+    for (const [id, p] of Object.entries(panes)) p.hidden = id !== current;
+    if (current === 'board') { mountBoard(el); dirty.delete('board'); }
+    else if (dirty.has(current)) {
+      dirty.delete(current);
+      el.innerHTML = `<div class="view v-${current}">${(RENDER[current] || RENDER.home)().s}</div>`;
+      Glass.refresh();
+    } else if (el.dataset.glass) Glass.refresh();
+    delete el.dataset.glass;
+    prerenderSoon();
+    const v = el.firstElementChild;
+    if (v) {
+      v.classList.remove('anim');
+      if (fresh && Glass.quality !== 'lite') { void v.offsetWidth; v.classList.add('anim'); }
+    }
     fresh = false;
-    Glass.refresh();
   }
 
   function evRow(o, now) {
@@ -412,7 +451,7 @@
       const s = { id: m.id, color: m.color, size: m.size, tool: m.tool, member: m.member, pts: (m.pts || []).slice() };
       pending.set(m.id, s);
       if (board) { board.liveStart(s); const e = $('.board-empty'); if (e) e.textContent = ''; }
-      else if (current !== 'board' && !saverOn) {
+      if (current !== 'board' && !saverOn) {
         const who = mem(m.member);
         toast(`${who ? who.emoji + ' ' + who.name : 'Alguien'} está dibujando en la pizarra 🎨`);
       }
@@ -428,7 +467,7 @@
 
   const ghosts = new Map();
   FC.on('cursor', m => {
-    if (!board) return;
+    if (!board || current !== 'board') return;
     const r = board.canvas.getBoundingClientRect();
     let g = ghosts.get(m.member);
     const who = mem(m.member);
@@ -685,6 +724,7 @@
     if (m.calMode) { cal.mode = m.calMode; if (current !== 'calendar') go('calendar'); }
     if (m.dir !== undefined && (current === 'calendar')) shiftCal(m.dir);
     if (m.day) { cal.sel = parseLocal(m.day); cal.anchor = parseLocal(m.day); }
+    if (m.calMode || m.dir !== undefined || m.day) dirty.add('calendar');
     schedule();
   });
 
@@ -701,10 +741,10 @@
     if (!t) return;
     const d = t.dataset, st = S();
     if (d.go) go(d.go);
-    else if (d.cal !== undefined) { shiftCal(+d.cal); schedule(); }
-    else if (d.calmode) { cal.mode = d.calmode; schedule(); }
+    else if (d.cal !== undefined) { shiftCal(+d.cal); dirty.add('calendar'); schedule(); }
+    else if (d.calmode) { cal.mode = d.calmode; dirty.add('calendar'); schedule(); }
     else if (d.ev) showEvent(d.ev);
-    else if (d.day) { cal.sel = parseLocal(d.day); if (cal.mode !== 'month') { cal.anchor = cal.sel; } schedule(); }
+    else if (d.day) { cal.sel = parseLocal(d.day); if (cal.mode !== 'month') { cal.anchor = cal.sel; } dirty.add('calendar'); schedule(); }
     else if (d.shop) { const it = st.shopping.find(x => x.id === d.shop); if (it) FC.update('shopping', it.id, { done: !it.done }); }
     else if (d.chore) {
       const c = st.chores.find(x => x.id === d.chore); if (!c) return;
@@ -761,8 +801,9 @@
   }
   function applySettings() {
     const st = S();
-    const q = params.get('q') || st.settings.quality || 'auto';
-    if (q !== appliedQuality) { appliedQuality = q; Glass.setQuality(q); if (current === 'board') { unmountBoard(); schedule(true); } }
+    let q = params.get('q') || st.settings.quality || 'auto';
+    if (q === 'auto' && params.get('pi')) q = 'lite'; // lanzado por kiosk.sh en la Raspberry
+    if (q !== appliedQuality) { appliedQuality = q; Glass.setQuality(q); unmountBoard(); if (panes.board) panes.board.innerHTML = ''; VIEWS.forEach(v => dirty.add(v.id)); schedule(true); }
     const theme = themeName(st);
     let photo = '';
     if (theme === 'photo') { const p = (st.photos || []).find(x => x.id === st.settings.wallpaperPhoto) || (st.photos || []).slice(-1)[0]; if (p) photo = '/photos/' + p.file; }
@@ -784,11 +825,12 @@
     if (col === '*' || col === 'members' || col === 'statuses') renderFamily();
     if (col === '*' || col === 'weather') renderWeatherNow();
     if (col === '*') { renderTicker(); renderDock(); }
-    if (current === 'board' && board && (col === 'board' || col === '*')) {
+    if (board && (col === 'board' || col === '*')) {
       board.setStrokes(S().board.strokes);
       const h = $('.board-host'); if (h) h.className = 'board-host bg-' + (S().board.bg || 'glass');
     }
-    if (col === '*' || (VIEW_COLS[current] || []).includes(col)) schedule();
+    for (const [v, cols] of Object.entries(VIEW_COLS)) if (col === '*' || cols.includes(col)) dirty.add(v);
+    if (dirty.has(current)) schedule();
   });
   FC.on('connected', () => {
     $('#offline').classList.add('hidden'); renderFamily();
@@ -796,14 +838,14 @@
   });
   FC.on('connected', m => { for (const s of m.live || []) pending.set(s.id, s); (m.announcements || []).forEach(a => { if (Date.now() - a.ts < 90000) showAnnounce(a); }); });
   FC.on('disconnected', () => { $('#offline').classList.remove('hidden'); renderFamily(); });
-  FC.on('newday', () => schedule());
+  FC.on('newday', () => { VIEWS.forEach(v => dirty.add(v.id)); schedule(); });
 
   Glass.setQuality('auto');
   Glass.setWallpaper('blanco');
   renderDock();
   FC.connect('display');
   setInterval(tick, 1000);
-  setInterval(() => { checkReminders(); checkScreen(); if (current === 'home' || current === 'calendar') schedule(); if (S()) applySettings(); }, 30000);
+  setInterval(() => { checkReminders(); checkScreen(); dirty.add('home'); dirty.add('calendar'); dirty.add('extras'); if (dirty.has(current)) schedule(); if (S()) applySettings(); }, 30000);
   setTimeout(() => { checkReminders(); checkScreen(); }, 3000);
   tick();
 })();

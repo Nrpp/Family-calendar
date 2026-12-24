@@ -132,6 +132,18 @@ El calendario usa el puerto 3000, así que no choca con MagicMirror (8080).
 Con la pantalla abierta, ve a **Más → Conecta tu móvil** y escanea el QR (ya lleva el PIN).
 El instalador también te dice la dirección del mando y el PIN.
 
+### Si algo no va bien
+
+- **No se ven los emojis** (salen cuadrados o huecos): a Raspberry Pi OS le falta la fuente de emojis.
+  El instalador ya la pone; si instalaste una versión anterior, ejecuta esto y reinicia Chromium:
+
+  ```bash
+  sudo apt install -y fonts-noto-color-emoji && fc-cache -f
+  ```
+- **Va lento al cambiar de apartado**: en la Pi el calendario usa la calidad «Ligera». Si lo abres a mano en
+  Chromium (sin `kiosk.sh`), elige *Ligera* en el móvil: *Más → Ajustes → Aspecto → Calidad*, o abre
+  `http://localhost:3000/display/?q=lite`.
+
 ### Probar en un ordenador
 
 ```bash

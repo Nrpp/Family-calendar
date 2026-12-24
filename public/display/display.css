@@ -52,10 +52,11 @@ html.kiosk body { cursor: none; }
 
 /* ------------------------------------------------ vistas */
 #view { min-height: 0; position: relative; }
-.view { height: 100%; animation: viewIn .55s var(--ease) both; }
-@keyframes viewIn { from { opacity: 0; transform: translateY(14px) scale(.985); } }
-html.q-lite .view { animation-name: viewInLite; }
-@keyframes viewInLite { from { opacity: 0; } }
+.pane { position: absolute; inset: 0; contain: strict; }
+.pane[hidden] { display: none; }
+.view { height: 100%; }
+.view.anim { animation: viewIn .4s var(--ease) both; }
+@keyframes viewIn { from { opacity: 0; transform: translateY(10px); } }
 
 .card { padding: 1.2rem 1.4rem; display: flex; flex-direction: column; gap: .8rem; min-height: 0; overflow: hidden; }
 .card > header { display: flex; align-items: center; justify-content: space-between; gap: .6rem; }

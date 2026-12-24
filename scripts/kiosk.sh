@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Abre la pantalla del calendario en Chromium a pantalla completa (modo kiosco).
 PORT="${PORT:-3000}"
-URL="http://localhost:${PORT}/display/?kiosk=1"
+URL="http://localhost:${PORT}/display/?kiosk=1&pi=1"
 
 # Espera a que el servidor esté listo
 for i in $(seq 1 60); do

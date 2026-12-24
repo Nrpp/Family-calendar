@@ -16,7 +16,7 @@
   --r: 26px;
   --spring: cubic-bezier(.34, 1.56, .64, 1);
   --ease: cubic-bezier(.22, .9, .3, 1);
-  --font: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", "Segoe UI", Roboto, "Noto Sans", Ubuntu, sans-serif;
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", "Segoe UI", Roboto, "Noto Sans", Ubuntu, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji";
   color-scheme: dark;
 }
 
@@ -88,6 +88,9 @@ html.q-balanced .glass {
   -webkit-backdrop-filter: blur(18px) saturate(175%);
           backdrop-filter: blur(18px) saturate(175%);
 }
+/* Un vidrio dentro de otro ya tiene detrás algo desenfocado: volver a desenfocar no se nota
+   pero cuesta mucho en móviles modestos (cada botón sería otra capa de desenfoque). */
+html.q-balanced .glass .glass:not(.sheet):not(.scrim *) { -webkit-backdrop-filter: none; backdrop-filter: none; }
 html.q-ultra .glass {
   background: rgba(255, 255, 255, .07);
   -webkit-backdrop-filter: blur(14px) saturate(180%);
