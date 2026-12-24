@@ -138,6 +138,7 @@
     reportMe();
     renderTop(); renderTabs();
     if (!me || !meM()) return whoAmI();
+    if (!welcomedOnce) { welcomedOnce = true; showWelcome(); } else refreshWelcome();
     const page = $('#page');
     if (tab === 'pizarra') return mountBoard(page);
     unmountBoard();
@@ -146,6 +147,94 @@
     page.innerHTML = fn().s;
     page.scrollTop = keep;
   }
+
+  // ---------------------------------------------------------------- bienvenida al abrir la app
+  const WEL_KEY = 'fc_welcome';
+  let welcomeEl = null, hiddenAt = 0;
+  const welcomeOn = () => localStorage.getItem(WEL_KEY) !== 'off';
+  function welcomeHtml() {
+    const st = S(), m = meM(), now = new Date(), h = now.getHours();
+    const hi = h < 6 ? 'Buenas noches' : h < 13 ? 'Buenos días' : h < 21 ? 'Buenas tardes' : 'Buenas noches';
+    const mine = o => !(o.ev.memberIds || []).length || o.ev.memberIds.includes(me);
+    const end = addDays(startOfDay(now), 1);
+    const all = occurrences(allEvents(st), startOfDay(now), addDays(end, 1));
+    const today = all.filter(o => o.start < end && (o.allDay || o.end > now));
+    const fest = today.find(o => FC.typeOf(o.ev) === 'festivo');
+    const bdays = today.filter(o => FC.typeOf(o.ev) === 'cumple');
+    const next = today.filter(o => mine(o) && FC.typeOf(o.ev) !== 'festivo' && FC.typeOf(o.ev) !== 'cumple').slice(0, 4);
+    const tomorrow = all.filter(o => o.start >= end && mine(o) && FC.typeOf(o.ev) !== 'festivo').length;
+    const w = FC.weather, cur = w && w.current, dl = w && w.daily;
+    const rain = dl && dl.precipitation_probability_max ? dl.precipitation_probability_max[0] : 0;
+    const notes = (st.notes || []).filter(n => n.to === me && (!n.expires || n.expires >= ymd(now))).length;
+    const shop = (st.shopping || []).filter(x => !x.done).length;
+    const pr = FC.presence && FC.presence.trackedAny ? FC.presence.members || {} : null;
+    const fam = (st.members || []).filter(x => x.id !== me);
+    const myS = (st.statuses || {})[me], myDef = myS && myS.status && FC.STATUSES.find(x => x.id === myS.status);
+    const chips = [
+      notes ? html`<button class="wel-chip press" data-weltab="notas">📝 ${notes} ${notes === 1 ? 'nota' : 'notas'} para ti</button>` : '',
+      shop ? html`<button class="wel-chip press" data-weltab="hogar">🛒 ${shop} en la compra</button>` : '',
+      rain >= 50 ? html`<span class="wel-chip warn">☔ ${rain} % de lluvia hoy</span>` : '',
+      tomorrow ? html`<button class="wel-chip press" data-weltab="agenda">📅 Mañana: ${tomorrow} ${tomorrow === 1 ? 'plan' : 'planes'}</button>` : ''
+    ].filter(Boolean);
+    return html`<div class="wel-inner">
+      <div class="wel-head">
+        <div class="wel-av">${m ? avatar(m, 'lg') : ''}</div>
+        <div class="wel-date">${cap(fmt(now, { weekday: 'long', day: 'numeric', month: 'long' }))}</div>
+        <h1 class="wel-hi">${hi}, <span>${m ? m.name : ''}</span> 👋</h1>
+        ${cur ? html`<div class="wel-wx"><b>${wIcon(cur.weather_code, cur.is_day)}</b> ${Math.round(cur.temperature_2m)}°${dl ? html` <small>· ↑${Math.round(dl.temperature_2m_max[0])}° ↓${Math.round(dl.temperature_2m_min[0])}°</small>` : ''}${w.place ? html` <small>· ${w.place}</small>` : ''}</div>` : ''}
+      </div>
+      ${fest ? html`<div class="wel-banner fest">🎉 Hoy es festivo: <b>${eventTitle(fest)}</b></div>` : ''}
+      ${bdays.map(o => html`<div class="wel-banner bday">🎂 Hoy: <b>${eventTitle(o)}</b> 🥳</div>`)}
+      <section class="wel-card glass">
+        <div class="wel-card-h"><b>Tu día</b><small class="muted">${next.length ? next.length + (next.length === 1 ? ' cosa' : ' cosas') : ''}</small></div>
+        ${next.length ? next.map(o => html`<div class="wel-ev" style="--c:${safeColor(o.ev.color || ((mem((o.ev.memberIds || [])[0]) || {}).color) || '#7ee0ff')}"><b>${o.allDay ? 'Todo el día' : hm(o.start)}</b><span>${o.ev.emoji || FC.typeInfo(st, FC.typeOf(o.ev)).emoji} ${eventTitle(o)}</span></div>`)
+          : html`<div class="wel-free">Nada más en tu agenda hoy ✨</div>`}
+      </section>
+      ${chips.length ? html`<div class="wel-chips">${chips}</div>` : ''}
+      ${fam.length ? html`<section class="wel-card glass wel-fam"><div class="wel-card-h"><b>${pr ? '¿Quién está en casa?' : 'La familia'}</b></div>
+        <div class="wel-people">${fam.map(x => { const ss = (st.statuses || {})[x.id], sd = ss && ss.status && FC.STATUSES.find(y => y.id === ss.status), home = pr && pr[x.id] && pr[x.id].home;
+          return html`<div class="wel-p ${pr ? (home ? 'home' : 'away') : ''}">${avatar(x)}<small>${x.name}</small><i>${pr ? (home ? '🏠' : '') : sd ? sd.emoji : ''}</i></div>`; })}</div></section>` : ''}
+      <div class="wel-acts">
+        ${[['mando', '🎮', 'Mando'], ['agenda', '📅', 'Agenda'], ['@event-new', '➕', 'Evento'], ['@note-new', '📝', 'Nota'], ['hogar', '🛒', 'Compra'], ['@announce-custom', '📣', 'Avisar']].map(([k, i, l]) => html`<button class="wel-act glass press" ${k[0] === '@' ? raw(`data-welact="${k.slice(1)}"`) : raw(`data-weltab="${k}"`)}><i>${i}</i>${l}</button>`)}
+      </div>
+      <button class="btn glass press primary block wel-go" data-weltab="${tab === 'pizarra' ? 'mando' : tab}">Entrar ›</button>
+      <div class="wel-foot">${myDef ? html`Tu estado: ${myDef.emoji} ${myS.text || myDef.label} · ` : ''}<button class="linkish" data-welstatus="1">${myDef ? 'cambiar' : '¿Cómo estás? Pon tu estado'}</button></div>
+    </div>`;
+  }
+  function showWelcome() {
+    if (!welcomeOn() || !S() || !me || !meM()) return;
+    if (!welcomeEl) {
+      welcomeEl = document.createElement('div'); welcomeEl.id = 'welcome'; welcomeEl.className = 'welcome-screen';
+      document.body.appendChild(welcomeEl);
+      welcomeEl.addEventListener('click', e => {
+        const b = e.target.closest('[data-weltab],[data-welact],[data-welstatus]'); if (!b) return;
+        const d = b.dataset;
+        hideWelcome();
+        if (d.weltab) { tab = d.weltab; localStorage.setItem('fc_tab', tab); if (tab === 'mas') sub.mas = ''; $('#page').scrollTop = 0; render(); }
+        else if (d.welact) setTimeout(() => ACTIONS[d.welact] && ACTIONS[d.welact](), 250);
+        else if (d.welstatus) { tab = 'mando'; render(); setTimeout(() => { const y = [...document.querySelectorAll('.sec h2')].find(h => h.textContent.includes('Yo ahora')); if (y) y.scrollIntoView({ behavior: 'smooth' }); }, 300); }
+      });
+      // Deslizar hacia arriba para entrar
+      let y0 = null;
+      welcomeEl.addEventListener('touchstart', e => { y0 = e.touches[0].clientY; }, { passive: true });
+      welcomeEl.addEventListener('touchend', e => { if (y0 != null && y0 - e.changedTouches[0].clientY > 90 && welcomeEl.scrollTop + welcomeEl.clientHeight >= welcomeEl.scrollHeight - 4) hideWelcome(); y0 = null; });
+    }
+    welcomeEl.innerHTML = welcomeHtml().s;
+    welcomeEl.classList.remove('out'); welcomeEl.classList.add('in');
+    document.body.classList.add('welcoming');
+  }
+  function refreshWelcome() { if (welcomeEl && welcomeEl.classList.contains('in')) { const y = welcomeEl.scrollTop; welcomeEl.innerHTML = welcomeHtml().s; welcomeEl.classList.add('static'); welcomeEl.scrollTop = y; } }
+  function hideWelcome() {
+    if (!welcomeEl) return;
+    welcomeEl.classList.remove('in', 'static'); welcomeEl.classList.add('out');
+    document.body.classList.remove('welcoming');
+  }
+  let welcomedOnce = false;
+  // Al volver a la app tras un rato (20 min) se saluda otra vez
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) hiddenAt = Date.now();
+    else if (hiddenAt && Date.now() - hiddenAt > 20 * 60e3) { hiddenAt = 0; showWelcome(); }
+  });
 
   function whoAmI() {
     const st = S();
@@ -538,13 +627,18 @@
         <section class="sec glass"><header><h2>🌙 Pantalla</h2></header>
           <div class="row"><span class="grow">Modo noche automático</span><label class="switch"><input type="checkbox" ${s.nightMode ? 'checked' : ''} data-setbool="nightMode"><span></span></label></div>
           <div class="grid2"><label class="field">Desde<input type="time" value="${s.nightStart}" data-set="nightStart"></label><label class="field">Hasta<input type="time" value="${s.nightEnd}" data-set="nightEnd"></label></div>
+          <label class="field">Días que se ven en la agenda de Inicio<select data-set="homeDays" data-num="1">${[[1, 'Solo hoy'], [2, 'Hoy y mañana'], [3, '3 días'], [5, '5 días'], [7, 'Una semana'], [8, '8 días (por defecto)'], [10, '10 días'], [14, 'Dos semanas'], [21, 'Tres semanas'], [31, 'Un mes']].map(([n, l]) => html`<option value="${n}" ${(+s.homeDays || 8) === n ? 'selected' : ''}>${l}</option>`)}</select></label>
+          <small class="muted">Si no caben todos, la pantalla enseña los primeros y «+N más».</small>
           <label class="field">Salvapantallas de fotos tras (minutos, 0 = nunca)<input type="number" min="0" max="240" value="${s.screensaverMin}" data-set="screensaverMin" data-num="1"></label>
           <button class="btn glass press" data-screen="reload">🔄 Recargar la pantalla</button></section>
         <section class="sec glass"><header><h2>📍 Ubicación del tiempo</h2></header><div class="muted">Ahora: ${s.location?.name || '—'}</div>
           <form class="quick-add" data-form="geo"><input name="q" type="search" placeholder="Busca tu ciudad"><button class="btn glass press">🔎</button></form><div id="geo-res" class="col"></div></section>
         <section class="sec glass"><header><h2>📥 Calendarios externos (ICS)</h2></header>
           <p class="muted" style="margin:0">Google Calendar: Configuración → tu calendario → «Dirección secreta en formato iCal». También iCloud y Outlook.</p>
-          ${(s.icsFeeds || []).map(f => html`<div class="item"><button class="feed-ic press" data-feedicon="${f.id}" title="Cambiar el icono">${feedIcon(f)}</button><span class="grow"><span class="t">${f.name}</span><br><small class="ellipsis" style="display:block;max-width:14rem">${f.url}</small></span><div class="acts"><button data-delfeed="${f.id}">✕</button></div></div>`)}
+          ${(s.icsFeeds || []).map(f => html`<div class="item"><button class="feed-ic press" data-feedicon="${f.id}" title="Cambiar el icono">${feedIcon(f)}</button><span class="grow"><span class="t">${f.name}</span><br><small class="ellipsis" style="display:block;max-width:14rem">${f.type === 'festivo' ? '🎉 Festivos · ' : ''}${f.url}</small>
+            ${f.type === 'festivo' ? html`<label class="row" style="gap:.5rem;margin-top:.3rem"><small class="grow">Ocultar celebraciones (San Valentín, cambio de hora…)</small><span class="switch sm"><input type="checkbox" ${f.onlyHolidays !== false ? 'checked' : ''} data-feedholi="${f.id}"><span></span></span></label>` : ''}</span><div class="acts"><button data-delfeed="${f.id}">✕</button></div></div>`)}
+          ${(s.icsFeeds || []).some(f => f.url === FEST_ES) ? '' : html`<button class="btn glass press" data-act="fest-es">🇪🇸 Añadir los festivos de España</button>
+          <small class="muted">Los nacionales. Los de tu comunidad o tu pueblo puedes añadirlos como evento de tipo 🎉 Festivo, o con el ICS de tu ayuntamiento eligiendo el tipo Festivo.</small>`}
           <form class="col" data-form="feed"><input name="name" type="text" placeholder="Nombre (ej: Trabajo de Mamá)" required><input name="url" type="url" placeholder="https://… .ics" required>
             <select name="memberId"><option value="">Sin persona</option>${(st.members || []).map(m => html`<option value="${m.id}">${m.name}</option>`)}</select>
             <div class="tag">¿De qué tipo son sus eventos?</div>${typeChips('evento', 'ftype')}
@@ -569,7 +663,8 @@
           <button class="btn glass press danger" data-act="revoke">Desconectar todos los móviles</button></section>
         <section class="sec glass"><header><h2>📲 Esta app</h2><span class="chip">v ${FC.version || '—'}</span></header>
           <p class="muted" style="margin:0">Se actualiza sola al abrirla cuando hay cambios. Si algo no aparece, recárgala.</p>
-          <button class="btn glass press" data-act="app-reload">🔄 Recargar la app</button></section>
+          <div class="row"><span class="grow">👋 Bienvenida al abrir la app</span><label class="switch"><input type="checkbox" ${welcomeOn() ? 'checked' : ''} data-welcomeopt="1"><span></span></label></div>
+          <div class="grid2"><button class="btn glass press" data-act="welcome-show">👀 Ver la bienvenida</button><button class="btn glass press" data-act="app-reload">🔄 Recargar la app</button></div></section>
         <section class="sec glass"><header><h2>💾 Copia de seguridad</h2></header>
           <a class="btn glass press" href="/api/export?token=${encodeURIComponent(FC.token)}" download>⬇️ Descargar copia</a>
           <label class="btn glass press">⬆️ Restaurar copia<input type="file" accept="application/json" hidden data-import="1"></label></section>`;
@@ -638,6 +733,7 @@
   }
   const memberChips = (name, selected = [], type = 'checkbox') => html`<div class="mchips">${(S().members || []).map(m => html`<label class="mchip" style="--c:${safeColor(m.color)}"><input type="${type}" name="${name}" value="${m.id}" ${selected.includes(m.id) ? 'checked' : ''}><span>${m.emoji} ${m.name}</span></label>`)}</div>`;
 
+  const FEST_ES = 'https://calendar.google.com/calendar/ical/es.spain%23holiday%40group.v.calendar.google.com/public/basic.ics';
   // Icono de un calendario ICS: el que le hayas puesto o, si no, el de su tipo
   const feedIcon = f => f.emoji || FC.typeInfo(S(), f.type || 'evento').emoji;
   function changeFeedIcon(id) {
@@ -733,8 +829,11 @@
       const sync = () => {
         const bday = (f.querySelector('input[name="type"]:checked') || {}).value === 'cumple';
         if (bday) { f.allDay.checked = true; f.freq.value = 'yearly'; }
+        const fest = (f.querySelector('input[name="type"]:checked') || {}).value === 'festivo';
+        if (fest && sync.last !== 'festivo') f.allDay.checked = true;
+        sync.last = (f.querySelector('input[name="type"]:checked') || {}).value;
         $('.bday-box', host).classList.toggle('hidden', !bday);
-        f.title.placeholder = bday ? '¿De quién? (ej: la abuela Carmen)' : 'Título';
+        f.title.placeholder = bday ? '¿De quién? (ej: la abuela Carmen)' : fest ? '¿Qué fiesta? (ej: Fiestas del pueblo)' : 'Título';
         $$('.bday-off', host).forEach(x => x.classList.toggle('hidden', bday));
         $('.times', host).classList.toggle('hidden', f.allDay.checked);
         $('.weekly', host).classList.toggle('hidden', f.freq.value !== 'weekly');
@@ -1293,6 +1392,8 @@
     else if (d.calwho) { cal.member = t.value; render(); }
     else if (d.pushpref) setPushPref(d.pushpref, t.checked);
     else if (d.sndcfg) FC.merge('settings', { sounds: { [d.sndcfg]: d.bool ? t.checked : d.num ? +t.value : t.value } });
+    else if (d.feedholi) FC.merge('settings', { icsFeeds: (S().settings.icsFeeds || []).map(f => f.id === d.feedholi ? Object.assign({}, f, { onlyHolidays: t.checked }) : f) });
+    else if (d.welcomeopt) { localStorage.setItem(WEL_KEY, t.checked ? 'on' : 'off'); toast(t.checked ? 'Te saludaré al abrir 👋' : 'Entrarás directo al mando'); }
     else if (d.sndev) FC.merge('settings', { sounds: { events: { [d.sndev]: t.checked } } });
     else if (d.spkauto) FC.act('speakerAuto', { on: t.checked });
     else if (d.pres) FC.merge('settings', { presence: { [d.pres]: d.bool ? t.checked : d.num ? +t.value : t.value } });
@@ -1446,6 +1547,8 @@
       fd => { FC.merge('statuses', { [me]: { status: fd.get('status'), text: fd.get('text').trim(), ts: Date.now() } }); }),
     'sec-refresh': () => loadSecurity(),
     'push-on': () => pushOn(),
+    'welcome-show': () => { const was = localStorage.getItem(WEL_KEY); localStorage.removeItem(WEL_KEY); showWelcome(); if (was) localStorage.setItem(WEL_KEY, was); },
+    'fest-es': () => { const feeds = S().settings.icsFeeds || []; FC.merge('settings', { icsFeeds: feeds.concat([{ id: FC.uid(), name: 'Festivos de España', url: FEST_ES, type: 'festivo', onlyHolidays: true, memberId: '' }]) }); toast('Festivos añadidos 🎉 En un momento aparecen'); },
     'spk-scan': () => FC.act('speakerScan'),
     'spk-on': () => FC.act('speakerConnect'),
     'spk-off': () => FC.act('speakerDisconnect'),

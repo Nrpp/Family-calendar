@@ -23,7 +23,7 @@
   const mem = id => FC.member(id);
   const okPhoto = p => typeof p === 'string' && p.length < 200000 && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(p);
   const avatar = (m, cls = '') => m ? html`<span class="avatar ${cls} ${okPhoto(m.photo) ? 'ph' : ''}" style="--c:${safeColor(m.color)}" title="${m.name}">${okPhoto(m.photo) ? html`<img src="${m.photo}" alt="">` : m.emoji || m.name[0]}</span>` : '';
-  const evColor = ev => safeColor(ev.color || (mem((ev.memberIds || [])[0]) || {}).color || (ev.external ? '#c9a7ff' : '#7ee0ff'));
+  const evColor = ev => safeColor(ev.color || (FC.typeOf(ev) === 'festivo' && !(ev.memberIds || []).length ? '#ff7b72' : '') || (mem((ev.memberIds || [])[0]) || {}).color || (ev.external ? '#c9a7ff' : '#7ee0ff'));
   const occIndex = new Map();
 
   // ------------------------------------------------------------------ dock
@@ -140,10 +140,11 @@
   const RENDER = {
     home() {
       const st = S(), now = new Date();
-      const from = startOfDay(now), to = addDays(from, 8);
+      const nDays = Math.max(1, Math.min(31, +st.settings.homeDays || 8));
+      const from = startOfDay(now), to = addDays(from, nDays);
       const occ = occurrences(allEvents(st), from, to);
       const groups = [];
-      for (let i = 0; i < 8; i++) {
+      for (let i = 0; i < nDays; i++) {
         const d = addDays(from, i);
         const list = occ.filter(o => o.start < addDays(d, 1) && o.end > d && (i === 0 || sameDay(o.start, d) || o.allDay));
         if (i < 2 || list.length) groups.push({ d, list });
@@ -153,7 +154,8 @@
         if (budget <= 0) return '';
         const items = g.list.slice(0, Math.max(1, budget));
         budget -= items.length + 1;
-        return html`<div class="day-group"><div class="tag">${relDay(g.d, now)} · ${fmt(g.d, { day: 'numeric', month: 'long' })}</div>
+        const fest = g.list.find(o => FC.typeOf(o.ev) === 'festivo');
+        return html`<div class="day-group"><div class="tag ${fest ? 'holiday' : ''}">${relDay(g.d, now)} · ${fmt(g.d, { day: 'numeric', month: 'long' })}${fest ? ' · 🎉 Festivo' : ''}</div>
           ${items.length ? items.map(o => evRow(o, now)) : html`<div class="muted" style="padding:.2rem .4rem">Nada planeado ✨</div>`}
           ${g.list.length > items.length ? html`<div class="more">+${g.list.length - items.length} más</div>` : ''}</div>`;
       });
@@ -217,7 +219,7 @@
         const cells = [];
         for (let i = 0; i < 42; i++) {
           const d = addDays(start, i), k = ymd(d), list = buckets[k] || [];
-          const cls = [d.getMonth() !== cal.anchor.getMonth() ? 'other' : '', sameDay(d, now) ? 'today' : '', sameDay(d, cal.sel) ? 'sel' : ''].join(' ');
+          const cls = [d.getMonth() !== cal.anchor.getMonth() ? 'other' : '', sameDay(d, now) ? 'today' : '', sameDay(d, cal.sel) ? 'sel' : '', list.some(o => FC.typeOf(o.ev) === 'festivo') ? 'holiday' : ''].join(' ');
           cells.push(html`<div class="cell ${cls}" data-day="${k}"><div class="n"><span>${d.getDate()}</span></div>
             ${list.slice(0, 3).map(o => html`<div class="pill" style="--c:${evColor(o.ev)}">${o.allDay ? '' : hm(o.start) + ' '}${o.ev.emoji || ''}${eventTitle(o)}</div>`)}
             ${list.length > 3 ? html`<div class="more">+${list.length - 3}</div>` : ''}</div>`);
@@ -231,7 +233,7 @@
         for (let i = 0; i < 7; i++) {
           const d = addDays(start, i);
           const dayOcc = occ.filter(o => o.start < addDays(d, 1) && o.end > d);
-          heads.push(html`<div class="wh ${sameDay(d, now) ? 'today' : ''}" data-day="${ymd(d)}"><small class="muted">${DAYS_SHORT[d.getDay()]}</small><b>${d.getDate()}</b></div>`);
+          heads.push(html`<div class="wh ${sameDay(d, now) ? 'today' : ''} ${dayOcc.some(o => FC.typeOf(o.ev) === 'festivo') ? 'holiday' : ''}" data-day="${ymd(d)}"><small class="muted">${DAYS_SHORT[d.getDay()]}</small><b>${d.getDate()}</b></div>`);
           alld.push(html`<div class="allday">${dayOcc.filter(o => o.allDay).map(o => html`<div class="pill" style="--c:${evColor(o.ev)}">${o.ev.emoji || ''}${eventTitle(o)}</div>`)}</div>`);
           const timed = dayOcc.filter(o => !o.allDay);
           // reparto en columnas si se solapan

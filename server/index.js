@@ -179,7 +179,12 @@ function applyPending(list) {
 
 async function refreshIcs() {
   const feeds = S().settings.icsFeeds || [];
-  const evs = feeds.length ? await ics.fetchFeeds(feeds) : [];
+  let evs = feeds.length ? await ics.fetchFeeds(feeds) : [];
+  // Calendarios de festivos: fuera las «celebraciones» (San Valentín, cambio de hora…) si así se pide
+  const KEEP = /constituci|todos los santos|jueves santo|inmaculada|asunci|hispanidad|navidad|año nuevo|epifan|reyes/i;
+  const feedOf = new Map(feeds.map(f => [f.id, f]));
+  evs = evs.filter(e => { const f = feedOf.get(e.feedId); return !(f && f.type === 'festivo' && f.onlyHolidays !== false && /^\s*Celebraci[oó]n/i.test(e.notes || '') && !KEEP.test(e.title || '')); })
+    .map(e => { const f = feedOf.get(e.feedId); return f && f.type === 'festivo' && /^\s*(Día festivo|Celebración)/i.test(e.notes || '') ? Object.assign({}, e, { notes: '' }) : e; });
   S().extEvents = applyPending(evs);
   store.save();
   broadcastCol('extEvents');
@@ -593,7 +598,7 @@ function markLan(ws) {
 const { createPresence } = require('./presence');
 const { createSpeaker } = require('./speaker');
 const speaker = createSpeaker({ store, broadcast: m => broadcast(m), broadcastCol: c => broadcastCol(c) });
-const presence = createPresence({ store, broadcast: m => broadcast(m), lanSeen: id => lanSeenAt[id] || 0 });
+const presence = createPresence({ store, broadcast: m => broadcast(m), lanSeen: id => lanSeenAt[id] || 0, audio: () => speaker.snapshot() });
 
 wss.on('connection', ws => {
   ws.on('pong', () => { ws.isAlive = true; markLan(ws); });

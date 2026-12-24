@@ -296,3 +296,58 @@ a.btn { text-decoration: none; text-align: center; color: inherit; }
 .snd-play { border: 0; cursor: pointer; width: 2.3rem; height: 2.3rem; border-radius: 50%; font-size: .95rem; background: rgba(255,255,255,.22); box-shadow: inset 0 0 0 1px rgba(127,127,127,.2); flex: none; }
 .spin { display: inline-block; width: 1em; height: 1em; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: spinr .8s linear infinite; vertical-align: -.15em; }
 @keyframes spinr { to { transform: rotate(360deg); } }
+
+/* ---------- Bienvenida al abrir la app ---------- */
+.welcome-screen { position: fixed; inset: 0; z-index: 400; overflow-y: auto; -webkit-overflow-scrolling: touch;
+  background: radial-gradient(120% 70% at 50% 0%, rgba(255,255,255,.55), rgba(255,255,255,.18) 60%, rgba(255,255,255,.08)), rgba(235,240,250,.35);
+  -webkit-backdrop-filter: blur(26px) saturate(1.5); backdrop-filter: blur(26px) saturate(1.5);
+  padding: calc(env(safe-area-inset-top) + 1.4rem) 1.1rem calc(env(safe-area-inset-bottom) + 1.4rem); display: none; }
+html:not(.light) .welcome-screen { background: radial-gradient(120% 70% at 50% 0%, rgba(60,70,120,.55), rgba(10,14,35,.55) 70%), rgba(10,14,35,.4); }
+.welcome-screen.in { display: block; animation: welIn .45s ease both; }
+.welcome-screen.out { display: block; animation: welOut .38s ease both; pointer-events: none; }
+.welcome-screen.out[style], .welcome-screen.out { animation-fill-mode: forwards; }
+@keyframes welIn { from { opacity: 0; } to { opacity: 1; } }
+@keyframes welOut { to { opacity: 0; transform: translateY(-4%) scale(.98); visibility: hidden; } }
+.wel-inner { max-width: 30rem; margin: 0 auto; display: flex; flex-direction: column; gap: .85rem; }
+.welcome-screen.in:not(.static) .wel-inner > * { animation: welUp .6s var(--spring, cubic-bezier(.2,1.2,.3,1)) both; }
+.welcome-screen.in:not(.static) .wel-inner > *:nth-child(2) { animation-delay: .08s; }
+.welcome-screen.in:not(.static) .wel-inner > *:nth-child(3) { animation-delay: .16s; }
+.welcome-screen.in:not(.static) .wel-inner > *:nth-child(4) { animation-delay: .24s; }
+.welcome-screen.in:not(.static) .wel-inner > *:nth-child(5) { animation-delay: .32s; }
+.welcome-screen.in:not(.static) .wel-inner > *:nth-child(6) { animation-delay: .4s; }
+.welcome-screen.in:not(.static) .wel-inner > *:nth-child(n+7) { animation-delay: .48s; }
+@keyframes welUp { from { opacity: 0; transform: translateY(1.2rem) scale(.98); } to { opacity: 1; transform: none; } }
+.wel-head { text-align: center; padding: .6rem 0 .2rem; }
+.wel-av { display: inline-block; margin-bottom: .6rem; }
+.wel-av .avatar { width: 5.6rem; height: 5.6rem; font-size: 2.8rem; box-shadow: 0 0 0 4px rgba(255,255,255,.7), 0 10px 30px rgba(0,0,0,.18); }
+.welcome-screen.in:not(.static) .wel-av .avatar { animation: welPop .9s cubic-bezier(.2,1.5,.35,1) both .1s; }
+@keyframes welPop { 0% { transform: scale(.4) rotate(-12deg); opacity: 0; } 60% { transform: scale(1.08) rotate(3deg); opacity: 1; } 100% { transform: none; } }
+.wel-date { font-size: .82rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; opacity: .6; }
+.wel-hi { margin: .15rem 0 .35rem; font-size: 1.9rem; line-height: 1.1; letter-spacing: -.02em; }
+.wel-hi span { background: linear-gradient(90deg, #ff6b9a, #7c6bff 55%, #1fb6ff); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.wel-wx { display: inline-flex; align-items: center; gap: .35rem; padding: .35rem .85rem; border-radius: 999px; background: rgba(255,255,255,.35); box-shadow: inset 0 0 0 1px rgba(255,255,255,.5); font-weight: 700; }
+.wel-wx b { font-size: 1.25rem; } .wel-wx small { font-weight: 500; opacity: .7; }
+.wel-banner { padding: .7rem .95rem; border-radius: 1.1rem; font-size: .95rem; }
+.wel-banner.fest { background: linear-gradient(120deg, rgba(255,69,58,.18), rgba(255,159,10,.14)); box-shadow: inset 0 0 0 1px rgba(255,69,58,.25); }
+.wel-banner.bday { background: linear-gradient(120deg, rgba(255,107,154,.2), rgba(201,167,255,.18)); box-shadow: inset 0 0 0 1px rgba(255,107,154,.28); }
+.wel-card { padding: .85rem .95rem; border-radius: 1.3rem; display: flex; flex-direction: column; gap: .45rem; }
+.wel-card-h { display: flex; justify-content: space-between; align-items: baseline; }
+.wel-ev { display: flex; gap: .7rem; align-items: center; padding: .5rem .65rem; border-radius: .85rem; background: color-mix(in srgb, var(--c) 16%, transparent); border-left: 4px solid var(--c); }
+.wel-ev b { min-width: 3.4rem; font-variant-numeric: tabular-nums; font-size: .9rem; }
+.wel-free { padding: .4rem 0; opacity: .7; }
+.wel-chips { display: flex; flex-wrap: wrap; gap: .45rem; justify-content: center; }
+.wel-chip { border: 0; font: inherit; color: inherit; cursor: pointer; padding: .45rem .8rem; border-radius: 999px; font-size: .85rem; font-weight: 600; background: rgba(255,255,255,.35); box-shadow: inset 0 0 0 1px rgba(127,127,127,.18); }
+.wel-chip.warn { background: rgba(10,132,255,.14); }
+.wel-people { display: flex; gap: .9rem; overflow-x: auto; padding: .1rem 0 .2rem; scrollbar-width: none; }
+.wel-p { position: relative; display: flex; flex-direction: column; align-items: center; gap: .25rem; min-width: 3.6rem; }
+.wel-p small { font-size: .75rem; font-weight: 600; }
+.wel-p i { position: absolute; right: .1rem; top: -.1rem; font-style: normal; font-size: .8rem; }
+.wel-p.away .avatar { filter: grayscale(.8) opacity(.55); }
+.wel-p.home .avatar { box-shadow: 0 0 0 3px var(--c), 0 0 14px var(--c); }
+.wel-acts { display: grid; grid-template-columns: repeat(3, 1fr); gap: .55rem; }
+.wel-act { border: 0; font: inherit; color: inherit; cursor: pointer; padding: .75rem .3rem; border-radius: 1.1rem; display: flex; flex-direction: column; align-items: center; gap: .25rem; font-size: .85rem; font-weight: 600; }
+.wel-act i { font-style: normal; font-size: 1.45rem; }
+.wel-go { font-size: 1.05rem; padding: .95rem; }
+.wel-foot { text-align: center; font-size: .82rem; opacity: .75; }
+.linkish { border: 0; background: none; font: inherit; color: var(--accent, #0a84ff); cursor: pointer; padding: 0; text-decoration: underline; }
+body.welcoming #app { filter: blur(2px); }

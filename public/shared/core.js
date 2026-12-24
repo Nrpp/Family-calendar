@@ -145,7 +145,8 @@
     { id: 'evento', name: 'Evento', emoji: '📅' },
     { id: 'examen', name: 'Examen', emoji: '📝' },
     { id: 'tarea', name: 'Tarea', emoji: '✅' },
-    { id: 'cumple', name: 'Cumpleaños', emoji: '🎂' }
+    { id: 'cumple', name: 'Cumpleaños', emoji: '🎂' },
+    { id: 'festivo', name: 'Festivo', emoji: '🎉' }
   ];
   // Cuándo avisar de cada tipo: días antes (0 = el mismo día) a la hora «time», y/o una hora antes de empezar
   const NOTIFY_DEFAULTS = {
@@ -153,6 +154,7 @@
     examen: { on: true, days: [3, 1], hourBefore: false, time: '19:00' },
     tarea: { on: true, days: [1, 0], hourBefore: false, time: '08:30' },
     cumple: { on: true, days: [1, 0], hourBefore: false, time: '09:00' },
+    festivo: { on: true, days: [1], hourBefore: false, time: '20:00' },
     custom: { on: true, days: [1], hourBefore: false, time: '19:00' }
   };
   function eventTypes(state) {

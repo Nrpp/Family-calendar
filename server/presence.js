@@ -25,7 +25,7 @@ function mockData() {
   try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch (e) { return { scan: [], present: [] }; }
 }
 
-function createPresence({ store, broadcast, lanSeen }) {
+function createPresence({ store, broadcast, lanSeen, audio = () => ({}) }) {
   const S = () => store.state;
   const cfg = () => Object.assign({ enabled: false, devices: [], awayMode: 'saver', awayAfterMin: 10, greet: true }, S().settings.presence || {});
   const live = new Map(); // mac -> { seen, ok, fails }
@@ -165,15 +165,23 @@ function createPresence({ store, broadcast, lanSeen }) {
     const c = cfg();
     if (busy) return;
     if (!c.enabled || !c.devices.length) { publish(); return; }
-    // Si alguien está en casa basta con mirar cada ~45 s; si no hay nadie, cada 15 s para notar antes la llegada
+    // Si alguien está en casa basta con mirar cada ~45 s; si no hay nadie, cada 15 s para notar antes la llegada.
+    // Con un altavoz Bluetooth conectado se mira con más calma para no cortar el sonido,
+    // y nada mientras se busca o empareja el altavoz.
+    const a = audio() || {};
+    if (a.busy || a.scanning) { publish(); return; }
     const anyoneHome = Object.values(computeHome()).some(x => x.home);
-    if (Date.now() - last < (anyoneHome ? 45e3 : 15e3)) { publish(); return; }
+    const every = (anyoneHome ? 45e3 : 15e3) * (a.connected ? 2 : 1);
+    if (Date.now() - last < every) { publish(); return; }
     busy = true; last = Date.now();
     try {
       if (available === null || (!available && !mockData())) await checkAvailable();
       if (available) {
         for (const d of c.devices) {
           if (!MAC_RE.test(d.mac)) continue;
+          // Si su móvil tiene el mando abierto en la WiFi de casa, ya sabemos que está: no hace falta el ping
+          const w = d.member && lanSeen(d.member);
+          if (w && Date.now() - w < 90e3) continue;
           const ok = await exclusive(() => ping(d.mac));
           const l = live.get(d.mac) || { seen: 0, fails: 0 };
           l.ok = ok; if (ok) { l.seen = Date.now(); l.fails = 0; } else l.fails++;

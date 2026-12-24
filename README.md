@@ -208,6 +208,19 @@ evento, y si quiere también los de los demás), y en *Cuándo avisar* se decide
 y a qué hora llega cada tipo. Al crear un evento eliges **¿De qué tipo es?** y con *＋ Personalizado* creas los tuyos.
 Los calendarios externos (ICS) también tienen tipo: por ejemplo, el calendario del cole como «Examen».
 
+### Festivos
+
+Hay un tipo de evento **🎉 Festivo**. En *Ajustes → Calendarios externos* tienes **🇪🇸 Añadir los festivos de
+España** (los nacionales, del calendario público de Google), y cualquier ICS de festivos de tu comunidad o
+ayuntamiento se puede añadir con el tipo Festivo. Esos días salen en rojo en el calendario y en la agenda de
+Inicio, y el móvil avisa la tarde antes. En los calendarios de festivos se ocultan las «celebraciones» (San Valentín,
+el cambio de hora…); se puede desactivar en cada uno.
+
+### Bienvenida en el móvil
+
+Al abrir la app (o al volver a ella después de 20 minutos) sale una bienvenida con tu foto, el tiempo, tu día,
+festivos y cumpleaños, notas para ti, quién está en casa y accesos rápidos. Se desactiva en *Ajustes → Esta app*.
+
 ### Sonidos por un altavoz Bluetooth (Google Home)
 
 La Raspberry no tiene altavoz, pero puede usar uno Bluetooth, como un Google Home o Nest. Prepáralo una vez:
@@ -234,7 +247,9 @@ bash scripts/altavoz.sh estado
 ```
 
 En la Raspberry Pi 3 el Bluetooth y el Wi-Fi comparten antena: si el sonido va a tirones, acerca el altavoz o
-conecta la Raspberry por cable.
+conecta la Raspberry por cable. El altavoz y el «¿Quién está en casa?» funcionan a la vez: con el altavoz
+conectado, los pings a los móviles se hacen con más calma (y no se hacen a quien tiene el mando abierto en la
+WiFi de casa), así que una llegada puede tardar algo más en notarse.
 
 ### Fotos de perfil
 
