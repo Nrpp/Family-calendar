@@ -656,6 +656,13 @@
     });
   }
 
+  // Dirección ICS normalizada para detectar calendarios repetidos (webcal/https, mayúsculas, barra final…)
+  function icsKey(u) {
+    let t = String(u || '').trim().replace(/^webcals?:\/\//i, 'https://').replace(/^http:\/\//i, 'https://');
+    try { const x = new URL(t); t = x.host.toLowerCase().replace(/^www\./, '') + decodeURIComponent(x.pathname).replace(/\/+$/, '') + x.search; } catch (e) { t = t.toLowerCase(); }
+    return t;
+  }
+
   // Chips de tipo de evento, con «＋ Personalizado» para crear uno nuevo al vuelo
   function typeChips(sel, name = 'type') {
     return html`<div class="mchips type-chips">${FC.eventTypes(S()).map(t => html`<label class="mchip"><input type="radio" name="${name}" value="${t.id}" ${t.id === sel ? 'checked' : ''}><span>${t.emoji} ${t.name}</span></label>`)}
@@ -807,7 +814,12 @@
       FC.act('presenceAdd', { mac: pw.pick.mac, label: (fd.get('label') || '').trim() || 'Móvil', member: pw.member });
       pw.step = 0; FC.play('success'); toast('Móvil vinculado. Comprobando si responde… 📡'); render();
     } else if (kind === 'feed') {
-      const feeds = (S().settings.icsFeeds || []).concat([{ id: FC.uid(), name: fd.get('name').trim(), url: fd.get('url').trim(), memberId: fd.get('memberId'), type: fd.get('ftype') || 'evento' }]);
+      const cur = S().settings.icsFeeds || [], name = fd.get('name').trim(), url = fd.get('url').trim();
+      const same = cur.find(x => icsKey(x.url) === icsKey(url));
+      if (same) { FC.play('pop'); return toast(`Ese calendario ya está añadido como «${same.name}» 📥`, 'warn'); }
+      const sameName = cur.find(x => x.name.trim().toLowerCase() === name.toLowerCase());
+      if (sameName && !confirm(`Ya hay un calendario llamado «${sameName.name}» con otra dirección. ¿Añadirlo igualmente?`)) return;
+      const feeds = cur.concat([{ id: FC.uid(), name, url, memberId: fd.get('memberId'), type: fd.get('ftype') || 'evento' }]);
       FC.merge('settings', { icsFeeds: feeds }); f.reset(); toast('Calendario añadido, sincronizando…');
     } else if (kind === 'geo') {
       const q = (fd.get('q') || '').trim(); if (!q) return;
