@@ -501,6 +501,8 @@
             <div class="tag">¿De qué tipo son sus eventos?</div>${typeChips('evento', 'ftype')}
             <button class="btn glass press">＋ Añadir calendario</button></form>
           <button class="btn glass press" data-act="ics-refresh">🔄 Actualizar ahora</button></section>
+        ${calSection(st)}
+        ${demoSection()}
         <section class="sec glass"><header><h2>📶 WiFi de invitados</h2></header>
           <input type="text" placeholder="Nombre de la red" value="${s.wifi?.ssid || ''}" data-setwifi="ssid"><input type="text" placeholder="Contraseña" value="${s.wifi?.pass || ''}" data-setwifi="pass">
           <select data-setwifi="enc">${['WPA', 'WEP', 'nopass'].map(k => html`<option ${s.wifi?.enc === k ? 'selected' : ''}>${k}</option>`)}</select></section>
@@ -609,6 +611,7 @@
       <label class="field repeat-until ${r.freq === 'none' ? 'hidden' : ''}">Repetir hasta (opcional)<input name="until" type="date" value="${r.until || ''}"></label>
       <textarea name="notes" placeholder="Notas">${ev.notes || ''}</textarea>
       <button class="btn glass press primary block">${isNew ? 'Crear evento' : 'Guardar'}</button>
+      ${isNew ? '' : html`<a class="btn glass press block" data-addcal="${ev.id}" href="#">📲 Añadir a mi calendario</a>`}
       ${isNew ? '' : html`<button type="button" class="btn glass press danger block" data-delev="1">Eliminar</button>`}
       <button type="button" class="btn glass press block" data-close>Cancelar</button></form>`,
     fd => {
@@ -651,9 +654,66 @@
       };
       f.addEventListener('change', sync); sync();
       f.date.addEventListener('change', () => { if (!f.endDate.value || f.endDate.value < f.date.value) f.endDate.value = f.date.value; });
+      const ac = $('[data-addcal]', host);
+      if (ac) ac.onclick = async e => {
+        e.preventDefault();
+        if (!cal.token) await loadCal();
+        if (!cal.token) return toast('No se pudo preparar el evento', 'warn');
+        // Desde el propio servidor (sirve en casa y fuera): el móvil ofrece añadirlo a su calendario
+        location.href = `${location.origin}/cal/${cal.token}/e/${ev.id}.ics`;
+      };
       const del = $('[data-delev]', host);
       if (del) del.onclick = () => { if (confirm('¿Eliminar este evento?')) { FC.remove('events', ev.id); close(); } };
     });
+  }
+
+  // ---------------------------------------------------------------- ver los eventos en el calendario del móvil
+  const cal = { token: '', publicUrl: '', member: '', loaded: false, loading: false };
+  function loadCal(rotate) {
+    cal.loading = true;
+    return api('/api/calfeed', rotate ? { method: 'POST' } : {}).then(r => { cal.token = r.token; cal.publicUrl = r.publicUrl; cal.loaded = true; })
+      .catch(() => {}).finally(() => { cal.loading = false; if (tab === 'mas' && sub.mas === 'ajustes') render(); });
+  }
+  function calUrl() {
+    const base = (cal.publicUrl || '').replace(/\/+$/, '');
+    return base && cal.token ? `${base}/cal/${cal.token}${cal.member ? '/p/' + cal.member : ''}.ics` : '';
+  }
+  function calSection(st) {
+    if (!cal.loaded && !cal.loading) loadCal();
+    const u = calUrl(), webcal = u.replace(/^https?:/, 'webcal:');
+    const gUrl = 'https://calendar.google.com/calendar/r?cid=' + encodeURIComponent(webcal);
+    return html`<section class="sec glass"><header><h2>📤 En el calendario del móvil</h2></header>
+      <p class="muted" style="margin:0">Los eventos que creas aquí aparecen en el calendario de verdad del iPhone, Google Calendar u Outlook, y se actualizan solos.</p>
+      <div class="tag">¿Qué eventos?</div>
+      <div class="mchips"><label class="mchip"><input type="radio" name="calwho" value="" ${cal.member ? '' : 'checked'} data-calwho="1"><span>👨‍👩‍👧 Todos</span></label>
+        ${(st.members || []).map(m => html`<label class="mchip"><input type="radio" name="calwho" value="${m.id}" ${cal.member === m.id ? 'checked' : ''} data-calwho="1"><span>${m.emoji} Los de ${m.name}</span></label>`)}</div>
+      ${!cal.loaded ? html`<small class="muted">Cargando…</small>` : !u ? html`<div class="pwarn">🌍 Hace falta la <b>dirección de Internet</b> (sección «Usar fuera de casa»): el calendario del móvil y Google la consultan desde fuera de casa.</div>` : html`
+        <a class="btn glass press primary block" href="${webcal}">🍎 Añadir al iPhone / Mac</a>
+        <a class="btn glass press block" href="${gUrl}" target="_blank" rel="noopener">🟦 Añadir a Google Calendar (Android)</a>
+        <button class="btn glass press block" data-copycal="${u}">📋 Copiar la dirección</button>
+        <details class="wz-manual"><summary>¿Cada cuánto se actualiza?</summary>
+          <p class="muted">iPhone: cada 15 min o según <b>Ajustes → Calendario → Cuentas → Obtener datos</b>. Google Calendar lo revisa varias veces al día (lo decide Google). Para tenerlo al instante, usa <b>«📲 Añadir a mi calendario»</b> al abrir un evento.</p>
+          <p class="muted">Es una dirección secreta: quien la tenga puede ver los eventos. Si se ha compartido sin querer, cámbiala (habrá que volver a suscribirse).</p>
+          <button class="btn sm glass press" data-act="cal-rotate">🔁 Cambiar la dirección secreta</button></details>`}
+    </section>`;
+  }
+
+  // ---------------------------------------------------------------- datos de ejemplo
+  const demo = { data: null, loading: false };
+  function loadDemo() {
+    demo.loading = true;
+    api('/api/demo').then(r => { demo.data = r; }).catch(() => {}).finally(() => { demo.loading = false; if (tab === 'mas' && sub.mas === 'ajustes') render(); });
+  }
+  function demoSection() {
+    if (!demo.data && !demo.loading) loadDemo();
+    if (!demo.data) return '';
+    const items = demo.data.items || {}, cols = Object.keys(items);
+    if (!cols.length) return '';
+    return html`<section class="sec glass"><header><h2>🧹 Ejemplos de la instalación</h2></header>
+      <p class="muted" style="margin:0">Estas cosas venían de ejemplo al instalar el calendario:</p>
+      ${cols.map(c => html`<div class="demo-row"><b>${cap(demo.data.names[c] || c)}:</b> ${items[c].map(x => x.label).join(', ')}</div>`)}
+      <button class="btn glass press danger block" data-act="demo-remove">🧹 Quitar los ejemplos</button>
+      <small class="muted">Las personas de la familia y todo lo que hayas cambiado o añadido tú se quedan.</small></section>`;
   }
 
   // Dirección ICS normalizada para detectar calendarios repetidos (webcal/https, mayúsculas, barra final…)
@@ -968,6 +1028,7 @@
     if (d.set) { let v = t.value; if (d.num) v = +v; if (d.set === 'pin' && !/^\d{4,8}$/.test(v)) return toast('El PIN debe tener de 4 a 8 cifras'); FC.merge('settings', { [d.set]: v }); }
     else if (d.setbool) FC.merge('settings', { [d.setbool]: t.checked });
     else if (d.setwifi) FC.merge('settings', { wifi: { [d.setwifi]: t.value } });
+    else if (d.calwho) { cal.member = t.value; render(); }
     else if (d.pushpref) setPushPref(d.pushpref, t.checked);
     else if (d.pres) FC.merge('settings', { presence: { [d.pres]: d.bool ? t.checked : d.num ? +t.value : t.value } });
     else if (d.rule) setRule(d.rule, t);
@@ -1009,7 +1070,7 @@
   }
 
   document.addEventListener('click', e => {
-    const t = e.target.closest('[data-tab],[data-me],[data-nav],[data-cal],[data-calmode],[data-screen],[data-ann],[data-timer],[data-mood],[data-act],[data-del],[data-edit],[data-showday],[data-pin],[data-react],[data-sub],[data-shop],[data-chore],[data-editchore],[data-give],[data-redeem],[data-step],[data-editroutine],[data-vote],[data-closepoll],[data-delphoto],[data-pickfolder],[data-newtype],[data-deltype],[data-ptest],[data-pdel],[data-presmode],[data-pwmember],[data-pwos],[data-pwpick],[data-revoke],[data-secfilter],[data-editmember],[data-delfeed],[data-geo],[data-bcolor],[data-bsize],[data-btool],[data-bbg],[data-bact],[data-bload]');
+    const t = e.target.closest('[data-tab],[data-me],[data-nav],[data-cal],[data-calmode],[data-screen],[data-ann],[data-timer],[data-mood],[data-act],[data-del],[data-edit],[data-showday],[data-pin],[data-react],[data-sub],[data-shop],[data-chore],[data-editchore],[data-give],[data-redeem],[data-step],[data-editroutine],[data-vote],[data-closepoll],[data-delphoto],[data-pickfolder],[data-newtype],[data-deltype],[data-copycal],[data-ptest],[data-pdel],[data-presmode],[data-pwmember],[data-pwos],[data-pwpick],[data-revoke],[data-secfilter],[data-editmember],[data-delfeed],[data-geo],[data-bcolor],[data-bsize],[data-btool],[data-bbg],[data-bact],[data-bload]');
     if (!t) return;
     const d = t.dataset, st = S();
     if (d.tab) { tab = d.tab; localStorage.setItem('fc_tab', tab); if (tab === 'mas') sub.mas = ''; $('#page').scrollTop = 0; render(); }
@@ -1038,6 +1099,7 @@
     else if (d.closepoll) { const p = st.polls.find(x => x.id === d.closepoll); if (p) FC.update('polls', p.id, { closed: !p.closed }); }
     else if (d.delphoto) { if (confirm(d.usb ? '¿Dejar de mostrar esta foto? (no se borra del USB)' : '¿Borrar esta foto?')) FC.act('photoDelete', { id: d.delphoto }); }
     else if (d.newtype) newCustomType(t);
+    else if (d.copycal) { (navigator.clipboard ? navigator.clipboard.writeText(d.copycal) : Promise.reject()).then(() => toast('Dirección copiada 📋'), () => prompt('Copia la dirección:', d.copycal)); }
     else if (d.ptest) { FC.act('presenceTest', { mac: d.ptest }); toast('Llamando al móvil por Bluetooth… 📡'); }
     else if (d.pdel) { if (confirm('¿Quitar este móvil? Ya no se usará para saber si está en casa.')) FC.act('presenceRemove', { id: d.pdel }); }
     else if (d.presmode) FC.merge('settings', { presence: { awayMode: d.presmode } });
@@ -1107,6 +1169,12 @@
       fd => { FC.merge('statuses', { [me]: { status: fd.get('status'), text: fd.get('text').trim(), ts: Date.now() } }); }),
     'sec-refresh': () => loadSecurity(),
     'push-on': () => pushOn(),
+    'cal-rotate': () => { if (confirm('Los calendarios suscritos dejarán de actualizarse hasta que os volváis a suscribir. ¿Cambiarla?')) loadCal(true).then(() => toast('Dirección nueva lista 🔁')); },
+    'demo-remove': () => {
+      const items = (demo.data && demo.data.items) || {}, n = Object.values(items).reduce((a, l) => a + l.length, 0);
+      if (!n || !confirm(`Se quitarán ${n} cosas de ejemplo. ¿Seguir?`)) return;
+      postJ('/api/demo/remove').then(r => { toast(`Ejemplos quitados (${r.removed}) 🧹`); demo.data = null; render(); }).catch(() => toast('No se pudo', 'warn'));
+    },
     'app-reload': () => { toast('Recargando…'); setTimeout(() => FC.reload(), 300); },
     'pw-start': () => { Object.assign(pw, { step: (S().members || []).length ? 1 : 0, member: '', pick: null, searched: false }); if (!pw.step) toast('Añade antes a la familia en Ajustes'); render(); wzTop(); },
     'pw-cancel': () => { pw.step = 0; render(); },

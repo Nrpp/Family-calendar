@@ -80,7 +80,8 @@ Se cambia en el móvil: *Más → Ajustes → Aspecto → Fondo*. La calidad se 
     (como en MagicMirror): se ven todas sus fotos, también las de las subcarpetas, y las que subas se guardan ahí.
 23. 🌙 **Modo noche** automático: pantalla casi negra con reloj tenue y el primer plan de mañana.
 24. 🌤️ **El tiempo** (Open-Meteo, sin API key): ahora, por horas y 7 días.
-25. 📥 **Calendarios externos** de Google / iCloud / Outlook (enlace ICS secreto).
+25. 📥 **Calendarios externos** de Google / iCloud / Outlook (enlace ICS secreto), y al revés: 📤 **los eventos de la app
+    en el calendario del móvil** (suscripción para iPhone, Google Calendar u Outlook, de todos o de una persona).
 26. 📶 **WiFi de invitados por QR** y **emparejado del móvil por QR**.
 27. 💾 **Copia de seguridad** descargable y restaurable.
 28. 📡 **¿Quién está en casa?**: la Raspberry hace «ping» por Bluetooth a los móviles de la familia. Si no hay nadie,
@@ -196,6 +197,19 @@ evento, y si quiere también los de los demás), y en *Cuándo avisar* se decide
 y a qué hora llega cada tipo. Al crear un evento eliges **¿De qué tipo es?** y con *＋ Personalizado* creas los tuyos.
 Los calendarios externos (ICS) también tienen tipo: por ejemplo, el calendario del cole como «Examen».
 
+### Los eventos en el calendario del iPhone o de Google
+
+En *Más → Ajustes → 📤 En el calendario del móvil* eliges si quieres los eventos de todos o los de una persona y
+pulsas **Añadir al iPhone** (se suscribe al momento) o **Añadir a Google Calendar**. Desde entonces lo que creas o
+cambias en la app aparece solo en el calendario de verdad. El iPhone lo revisa cada 15 min aprox.; Google, varias
+veces al día. Para tener un evento al instante, ábrelo en la app y pulsa **📲 Añadir a mi calendario**.
+
+Usa la dirección de Internet (Cloudflare). Si en Cloudflare tienes una regla que bloquea otros países, Google
+Calendar no podrá leerla: añade a la regla la condición *URI Path no empieza por* `/cal/`.
+
+Para quitar los ejemplos que trae la instalación (Cena familiar, Natación, Leche, Pan…): *Ajustes → 🧹 Ejemplos de
+la instalación → Quitar los ejemplos*. Solo aparece si queda alguno, y no toca lo que hayas cambiado.
+
 ### Probar en un ordenador
 
 ```bash
@@ -253,6 +267,7 @@ server/ics.js        importador ICS (RRULE, EXDATE, día completo, zonas horaria
 server/usbphotos.js  carpeta de fotos del USB
 server/notify.js     avisos push (lluvia, eventos por tipo, avisos de casa)
 server/presence.js   ¿quién está en casa? por Bluetooth
+server/calexport.js  los eventos en formato .ics para suscribirse desde el móvil
 public/shared/       glass.js (motor Liquid Glass), core.js (sync, fechas, recurrencias), board.js (pizarra), ui.css
 public/display/      la pantalla de la Pi
 public/remote/       el mando del móvil

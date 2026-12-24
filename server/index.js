@@ -278,6 +278,22 @@ async function handleApi(req, res, url) {
     kickToken(t);
     return send(res, 200, { ok: true });
   }
+  // ---- calendario para suscribirse y datos de ejemplo
+  if (p === '/api/calfeed') {
+    if (req.method === 'POST') { store.secrets.calToken = ''; calToken(); audit('calfeed-rotated', req); }
+    return send(res, 200, { token: calToken(), publicUrl: S().settings.publicUrl || '' });
+  }
+  if (p === '/api/demo') return send(res, 200, { items: demoItems(), names: DEMO_NAMES });
+  if (p === '/api/demo/remove' && req.method === 'POST') {
+    const items = demoItems(); let n = 0;
+    for (const col of Object.keys(items)) {
+      const ids = new Set(items[col].map(x => x.id));
+      S()[col] = S()[col].filter(x => !ids.has(x.id)); n += ids.size;
+      broadcastCol(col);
+    }
+    store.save();
+    return send(res, 200, { removed: n });
+  }
   // ---- notificaciones push
   if (p.startsWith('/api/push/') && req.method === 'POST') {
     const body = await readBody(req).catch(() => ({}));
@@ -421,6 +437,49 @@ function serveStatic(req, res, url) {
   });
 }
 
+// ---------------------------------------------------------------- calendario para suscribirse (.ics)
+const { buildIcs } = require('./calexport');
+function calToken() {
+  if (!store.secrets.calToken) { store.secrets.calToken = crypto.randomBytes(18).toString('base64url'); store.saveNow(); }
+  return store.secrets.calToken;
+}
+const sameTok = (a, b) => { const x = Buffer.from(String(a)), y = Buffer.from(String(b)); return x.length === y.length && crypto.timingSafeEqual(x, y); };
+function serveCal(req, res, url) {
+  // /cal/<token>.ics · /cal/<token>/p/<persona>.ics · /cal/<token>/e/<evento>.ics
+  const m = url.pathname.match(/^\/cal\/([\w-]{10,})(?:\/(p|e)\/([\w-]{1,40}))?\.ics$/);
+  if (!m || !sameTok(m[1], calToken())) return send(res, 404, 'No encontrado', 'text/plain');
+  const st = S();
+  let body, file = 'calendario-familiar.ics';
+  if (m[2] === 'e') {
+    const ev = (st.events || []).find(e => e.id === m[3]);
+    if (!ev) return send(res, 404, 'No encontrado', 'text/plain');
+    body = buildIcs(st, { single: ev, tz: weather && weather.timezone }); file = 'evento.ics';
+  } else body = buildIcs(st, { member: m[2] === 'p' ? m[3] : '', tz: weather && weather.timezone });
+  res.writeHead(200, Object.assign({ 'Content-Type': 'text/calendar; charset=utf-8', 'Content-Disposition': `inline; filename="${file}"` }, NO_STORE));
+  res.end(body);
+}
+
+// ---------------------------------------------------------------- datos de ejemplo
+// Lo que trae un calendario recién instalado. En instalaciones antiguas no estaba marcado,
+// así que se reconoce por su contenido exacto (lo que hayas cambiado no se toca).
+const DEMO = {
+  events: e => e.demo || (e.title === 'Cena familiar' && e.location === 'Casa' && (e.repeat || {}).freq === 'weekly') || (e.title === 'Natación' && e.location === 'Polideportivo' && e.notes === 'Llevar gafas'),
+  notes: n => n.demo || /^¡Bienvenidos a vuestro nuevo calendario!/.test(n.text || ''),
+  chores: c => c.demo || ((c.title === 'Poner la mesa' || c.title === 'Sacar la basura') && !c.lastDone),
+  rewards: r => r.demo || ['Elegir la peli del viernes', '30 min extra de juego'].includes(r.title),
+  shopping: s => s.demo || ((s.text === 'Leche' && s.qty === '2' && s.cat === 'lácteos') || (s.text === 'Pan' && s.cat === 'panadería' && !s.qty)),
+  routines: r => r.demo || (r.name === 'Rutina de mañana' && (r.steps || []).length === 5 && (r.steps[0] || {}).text === 'Lavarse la cara')
+};
+const DEMO_NAMES = { events: 'eventos', notes: 'notas', chores: 'tareas', rewards: 'recompensas', shopping: 'cosas de la compra', routines: 'rutinas' };
+function demoItems() {
+  const out = {};
+  for (const [col, test] of Object.entries(DEMO)) {
+    const list = (S()[col] || []).filter(x => { try { return test(x); } catch (e) { return false; } });
+    if (list.length) out[col] = list.map(x => ({ id: x.id, label: x.title || x.text || x.name || '' }));
+  }
+  return out;
+}
+
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -440,6 +499,7 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(302, { Location: isLocal(req) ? '/display/' : '/remote/' });
       return res.end();
     }
+    if (url.pathname.startsWith('/cal/')) return serveCal(req, res, url);
     if (url.pathname.startsWith('/api/')) return await handleApi(req, res, url);
     return serveStatic(req, res, url);
   } catch (e) {

@@ -57,11 +57,11 @@ function seed() {
       { id: m3, name: 'Peque', color: '#ffd166', emoji: '🦖', birthday: '' }
     ],
     events: [
-      { id: uid(), title: 'Cena familiar', start: today(0) + 'T21:00', end: today(0) + 'T22:00', allDay: false, memberIds: [m1, m2, m3], location: 'Casa', notes: '', repeat: { freq: 'weekly', interval: 1 }, created: Date.now() },
-      { id: uid(), title: 'Natación', start: today(1) + 'T17:30', end: today(1) + 'T18:30', allDay: false, memberIds: [m3], location: 'Polideportivo', notes: 'Llevar gafas', repeat: { freq: 'none' }, created: Date.now() }
+      { id: uid(), demo: true, title: 'Cena familiar', start: today(0) + 'T21:00', end: today(0) + 'T22:00', allDay: false, memberIds: [m1, m2, m3], location: 'Casa', notes: '', repeat: { freq: 'weekly', interval: 1 }, created: Date.now() },
+      { id: uid(), demo: true, title: 'Natación', start: today(1) + 'T17:30', end: today(1) + 'T18:30', allDay: false, memberIds: [m3], location: 'Polideportivo', notes: 'Llevar gafas', repeat: { freq: 'none' }, created: Date.now() }
     ],
     notes: [
-      { id: uid(), text: '¡Bienvenidos a vuestro nuevo calendario! Escanead el QR de Ajustes para usar el móvil como mando ✨', color: 'yellow', author: m1, pinned: true, reactions: {}, created: Date.now() }
+      { id: uid(), demo: true, text: '¡Bienvenidos a vuestro nuevo calendario! Escanead el QR de Ajustes para usar el móvil como mando ✨', color: 'yellow', author: m1, pinned: true, reactions: {}, created: Date.now() }
     ],
     boards: [],
     chores: [
