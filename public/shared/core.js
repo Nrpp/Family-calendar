@@ -167,8 +167,39 @@
     return Object.assign({}, def, saved || {});
   }
 
+  // ------------------------------------------------------------ «A-Dentista»: inicial de la persona + guion
+  // Letra → persona. Primero las iniciales elegidas a mano; luego la primera letra del nombre (si dos coinciden, ninguna).
+  const normL = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
+  function initialsMap(state) {
+    const map = {}, fixed = new Set();
+    for (const m of state.members || []) { const k = normL(m.initial).charAt(0); if (/[A-Z]/.test(k)) { map[k] = k in map ? null : m.id; fixed.add(k); } }
+    for (const m of state.members || []) {
+      if (normL(m.initial).charAt(0)) continue;
+      const k = normL(m.name).replace(/[^A-Z]/g, '').charAt(0); if (!k || fixed.has(k)) continue;
+      map[k] = k in map ? null : m.id;
+    }
+    return map;
+  }
+  // «A-Dentista», «a - Dentista», «AM-Cine» (mayúsculas juntas) o «A/M-Cine»
+  const INI_RE = /^\s*([A-Za-zÁÉÍÓÚÑáéíóúñ]|[A-ZÁÉÍÓÚÑ]{2,4}|[A-Za-zÁÉÍÓÚÑáéíóúñ](?:\s*[,/+&]\s*[A-Za-zÁÉÍÓÚÑáéíóúñ]){1,3})\s*[-–—]\s*(\S[\s\S]*)$/;
+  function splitInitials(state, title, map) {
+    const m = String(title || '').match(INI_RE);
+    if (!m) return null;
+    map = map || initialsMap(state);
+    const ids = [];
+    for (const ch of normL(m[1]).replace(/[^A-Z]/g, '')) { const id = map[ch]; if (!id) return null; if (!ids.includes(id)) ids.push(id); }
+    return ids.length ? { ids, title: m[2].trim() } : null;
+  }
+  function withInitials(state, ev, map) {
+    const r = splitInitials(state, ev.title, map);
+    if (!r) return ev;
+    return Object.assign({}, ev, { title: r.title, memberIds: r.ids, initials: true }); // la inicial manda sobre la persona del calendario
+  }
+  const initialsOf = (state, ids) => { const map = initialsMap(state); return (ids || []).map(id => Object.keys(map).find(k => map[k] === id)).filter(Boolean).join(''); };
+
   function allEvents(state) {
-    const list = (state.events || []).concat(state.extEvents || []).map(ev => {
+    const imap = initialsMap(state);
+    const list = (state.events || []).concat(state.extEvents || []).map(ev => withInitials(state, ev, imap)).map(ev => {
       // Sin emoji propio, se muestra el del tipo (📝 examen, ✅ tarea…)
       if (ev.emoji) return ev;
       const t = typeInfo(state, typeOf(ev));
@@ -451,6 +482,7 @@
   window.FC = FC;
   Object.assign(FC, {
     html, raw, esc, $, $$, uid, pad, ymd, hm, localStr, parseLocal, addDays, startOfDay, sameDay, daysBetween, startOfWeek, fmt, cap,
+    initialsMap, splitInitials, withInitials, initialsOf,
     BASE_TYPES, NOTIFY_DEFAULTS, eventTypes, typeOf, typeInfo, notifyRule,
     DAYS, DAYS_SHORT, MONTHS, relDay, inWords, ago, mmss, occurrences, allEvents, eventTitle, wIcon, wText,
     questionOfDay, quoteOfDay, MOODS, MOOD_LABEL, STATUSES, NOTE_COLORS, smartTips, choreDone, points, streak,

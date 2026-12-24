@@ -750,6 +750,7 @@ function handleAct(ws, m) {
         .catch(e => { pendingExt.delete(String(m.uid)); refreshExtSoon(); reply({ t: 'toast', text: 'Google: ' + e.message, kind: 'warn' }); });
       return;
     }
+    case 'greetTest': broadcast({ t: 'arrived', members: (Array.isArray(m.members) ? m.members : []).slice(0, 8).map(String), wasEmpty: true, test: true }); return;
     case 'presenceScan': presence.scan(); return;
     case 'presenceAdd': {
       const mac = presence.normMac(m.mac);

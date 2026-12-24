@@ -183,7 +183,8 @@ hace falta, porque el QR ya lleva el PIN). Para que todos los móviles lo vuelva
 3. Listo: basta con llevar el Bluetooth encendido. Usar el mando desde la WiFi de casa también cuenta como «en casa».
 
 Puedes elegir qué hace la pantalla cuando no hay nadie (fotos de fondo, apagarse o nada), cuántos minutos sin ver
-un móvil hacen falta para darle por ido y si saluda al llegar.
+un móvil hacen falta para darle por ido, si saluda al llegar y cuánto tiempo se queda el saludo. Si llegan varios
+a la vez (o mientras se ve el saludo), sale uno solo: «¡Bienvenidos, Mamá y Papá!».
 
 ### Avisos en el móvil
 
@@ -196,6 +197,13 @@ Después, en *Más → 🔔 Avisos al móvil → Activar*. Cada móvil elige qu�
 evento, y si quiere también los de los demás), y en *Cuándo avisar* se decide para toda la familia cuántos días antes
 y a qué hora llega cada tipo. Al crear un evento eliges **¿De qué tipo es?** y con *＋ Personalizado* creas los tuyos.
 Los calendarios externos (ICS) también tienen tipo: por ejemplo, el calendario del cole como «Examen».
+
+### «A-Dentista»: la inicial asigna la persona
+
+Si un evento (de la app o de un calendario ICS) empieza por la inicial de alguien y un guion, como «A-Dentista»,
+se asigna a esa persona y se ve como «Dentista». Valen varias: «AP-Cine» o «A/P-Cine». Si dos personas empiezan por
+la misma letra, ponle a una otra inicial en *Ajustes → Familia → (la persona) → Inicial en los calendarios*.
+Al guardar en Google desde la app se añade la inicial sola, para que no se pierda.
 
 ### Guardar eventos en tus calendarios de Google
 

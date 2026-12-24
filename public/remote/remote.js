@@ -350,6 +350,8 @@
           <div class="seg seg3">${[['saver', '🖼️ Fotos de fondo'], ['night', '🌙 Apagar'], ['none', '😐 Nada']].map(([k, l]) => html`<button class="${c.awayMode === k ? 'on' : ''}" data-presmode="${k}">${l}</button>`)}</div>
           <label class="field">Dar por ido a alguien tras<select data-pres="awayAfterMin" data-num="1">${[5, 10, 15, 30].map(n => html`<option value="${n}" ${+c.awayAfterMin === n ? 'selected' : ''}>${n} minutos sin verle</option>`)}</select></label>
           <div class="row"><span class="grow">Saludar en la pantalla al llegar 👋</span><label class="switch"><input type="checkbox" ${c.greet !== false ? 'checked' : ''} data-pres="greet" data-bool="1"><span></span></label></div>
+          ${c.greet !== false ? html`<label class="field">El saludo se queda en pantalla<select data-pres="greetSec" data-num="1">${[[8, '8 segundos'], [15, '15 segundos'], [30, '30 segundos'], [60, '1 minuto'], [120, '2 minutos'], [300, '5 minutos']].map(([n, l]) => html`<option value="${n}" ${(+c.greetSec || 15) === n ? 'selected' : ''}>${l}</option>`)}</select></label>
+          <button class="btn glass press" data-act="greet-test">👋 Probar el saludo en la pantalla</button>` : ''}
         </section>`;
     },
     avisos() {
@@ -666,6 +668,9 @@
       if (target || extFeed) {
         // Calendario de Google: se guarda allí (y si cambia de calendario, se quita del anterior)
         const evOut = Object.assign({}, item, { repeat });
+        // En Google se guarda como «A-Dentista» para que la persona se mantenga al volver a leerlo
+        const ini = FC.initialsOf(S(), item.memberIds);
+        if (target && ini && ini.length < (S().members || []).length) { evOut.title = ini + '-' + (item.emoji ? item.emoji + ' ' : '') + item.title; evOut.emoji = ''; }
         if (target) FC.act('gcalSave', { feedId: target, ev: evOut, uid: extFeed === target ? ev.uid : '' });
         else FC.add('events', item);
         if (extFeed && extFeed !== target) FC.act('gcalDelete', { feedId: extFeed, uid: ev.uid, quiet: true });
@@ -851,6 +856,16 @@
     });
   }
 
+  // Aviso si la inicial de esta persona choca con la de otra
+  function iniWarn(m) {
+    if (!m || !m.id) return '';
+    const map = FC.initialsMap(S());
+    const mine = (m.initial || (m.name || '').normalize('NFD').replace(/[^A-Za-z]/g, '').charAt(0)).toUpperCase();
+    if (!mine || map[mine] === m.id) return '';
+    const others = (S().members || []).filter(x => x.id !== m.id && (x.initial || x.name.normalize('NFD').replace(/[^A-Za-z]/g, '').charAt(0)).toUpperCase() === mine).map(x => x.name);
+    return html`<div class="pwarn">⚠️ La «${mine}» también es de ${others.join(' y ')}: ponle otra letra a alguno para que «${mine}-…» funcione.</div>`;
+  }
+
   function memberSheet(m) {
     const isNew = !m;
     m = m || { name: '', emoji: '🙂', color: ['#ff6b9a', '#4fc3f7', '#ffd166', '#5cf2a5', '#c9a7ff', '#ffa94d'][(S().members || []).length % 6], birthday: '' };
@@ -860,11 +875,15 @@
       <div class="tag">Emoji</div><div class="emojis">${EMO.map(e => html`<button type="button" class="${m.emoji === e ? 'on' : ''}" data-emo="${e}">${e}</button>`)}</div><input name="emoji" type="text" value="${m.emoji}" maxlength="4">
       <label class="field">Color<input name="color" type="color" value="${m.color}" style="height:3rem;padding:.3rem"></label>
       <label class="field">Cumpleaños (fecha de nacimiento)<input name="birthday" type="date" value="${m.birthday || ''}"></label>
+      <label class="field">Inicial en los calendarios<input name="initial" type="text" value="${m.initial || ''}" placeholder="${(m.name || '?').charAt(0).toUpperCase()} (la primera letra del nombre)" maxlength="1" autocapitalize="characters" style="text-transform:uppercase"></label>
+      <small class="muted">Un evento llamado «${(m.initial || m.name || 'A').charAt(0).toUpperCase()}-Dentista» se asigna a ${m.name || 'esta persona'} y se ve como «Dentista». Cambia la letra si dos personas empiezan igual.</small>
+      ${iniWarn(m)}
       <button class="btn glass press primary block">${isNew ? 'Añadir' : 'Guardar'}</button>
       ${isNew ? '' : html`<button type="button" class="btn glass press danger block" data-delm="1">Eliminar persona</button>`}
       <button type="button" class="btn glass press block" data-close>Cancelar</button></form>`,
     fd => {
-      const item = { name: fd.get('name').trim(), emoji: fd.get('emoji').trim() || '🙂', color: fd.get('color'), birthday: fd.get('birthday') };
+      const ini = (fd.get('initial') || '').trim().toUpperCase().charAt(0);
+      const item = { name: fd.get('name').trim(), emoji: fd.get('emoji').trim() || '🙂', color: fd.get('color'), birthday: fd.get('birthday'), initial: /[A-ZÁÉÍÓÚÑ]/.test(ini) ? ini : '' };
       if (isNew) {
         const id = FC.uid(); FC.add('members', Object.assign({ id }, item));
         if (!me || !meM()) { me = id; localStorage.setItem('fc_me', id); }
@@ -1166,7 +1185,7 @@
       const ev = (st.events || []).find(x => x.id === d.edit);
       const ext = !ev && (st.extEvents || []).find(x => x.id === d.edit);
       if (ev) eventSheet(ev);
-      else if (ext && ext.uid && !ext.override && writableFeeds().some(f => f.id === ext.feedId)) eventSheet(Object.assign({}, ext, { title: ext.title, emoji: '' }));
+      else if (ext && ext.uid && !ext.override && writableFeeds().some(f => f.id === ext.feedId)) eventSheet(Object.assign({}, FC.withInitials(st, ext), { emoji: '' }));
       else if (ext && ext.override) toast('Es un cambio de un evento que se repite: edítalo en Google Calendar');
       else toast(String(d.edit).startsWith('bday-') ? 'Es el cumple de alguien de la familia: se cambia en Ajustes → Familia' : 'Este evento viene de un calendario externo o es automático'); }
     else if (d.pin) { const n = st.notes.find(x => x.id === d.pin); if (n) FC.update('notes', n.id, { pinned: !n.pinned }); }
@@ -1254,6 +1273,7 @@
       fd => { FC.merge('statuses', { [me]: { status: fd.get('status'), text: fd.get('text').trim(), ts: Date.now() } }); }),
     'sec-refresh': () => loadSecurity(),
     'push-on': () => pushOn(),
+    'greet-test': () => { const ms = (S().members || []).slice(0, 2).map(m => m.id); FC.act('greetTest', { members: me && meM() ? [me] : ms.slice(0, 1) }); toast('Mira la pantalla 👀'); },
     'gcal-script': () => postJ('/api/gcal/script').then(r => (navigator.clipboard ? navigator.clipboard.writeText(r.script) : Promise.reject()).then(() => toast('Script copiado 📋 Ahora pégalo en script.google.com'), () => { const w = window.open('', '_blank'); if (w) { w.document.body.innerText = r.script; } else prompt('Copia el script:', r.script); })).catch(() => toast('No se pudo', 'warn')),
     'gcal-refresh': () => postJ('/api/gcal/refresh').then(() => toast('Comprobado ✅')).catch(() => toast('No se pudo', 'warn')),
     'gcal-off': () => { if (confirm('La app dejará de poder guardar en Google Calendar (seguirá leyéndolo). ¿Desconectar?')) postJ('/api/gcal/disconnect').then(() => toast('Desconectado')); },

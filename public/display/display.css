@@ -344,3 +344,6 @@ html.light #weather-now .wi { filter: drop-shadow(0 4px 8px rgba(40,55,100,.18))
 html:not(.light) .saver.nophotos.away { background: radial-gradient(120% 90% at 20% 10%, #24306b 0%, transparent 60%), radial-gradient(90% 80% at 90% 90%, #4a2350 0%, transparent 55%), #0a0f2e; }
 .saver.nophotos.away .sclock { left: 50%; top: 50%; bottom: auto; transform: translate(-50%, -50%); text-align: center; padding: 2.2rem 3.4rem; }
 .saver.nophotos.away .sclock b { font-size: 9rem; }
+.welcome { position: relative; overflow: hidden; }
+.wl-bar { position: absolute; left: 0; bottom: 0; height: .35rem; width: 100%; background: linear-gradient(90deg, #ff8fb1, #7ec8ff); transform-origin: left; animation: wlbar linear forwards; opacity: .7; }
+@keyframes wlbar { from { transform: scaleX(1); } to { transform: scaleX(0); } }

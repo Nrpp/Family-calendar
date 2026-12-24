@@ -566,26 +566,37 @@
   }
   FC.on('presence', () => { renderFamily(); checkAway(); });
   FC.on('connected', () => setTimeout(checkAway, 800));
+  // Saludo al llegar. Si llega alguien más mientras se ve, se suma al mismo mensaje.
+  let welcome = null; // { el, ids }
   FC.on('arrived', m => {
-    const st = S(); if (!st || (st.settings.presence || {}).greet === false) return;
+    const st = S(); if (!st) return;
+    const c = st.settings.presence || {};
+    if (c.greet === false && !m.test) return;
     wake();
-    const ms = m.members.map(mem).filter(Boolean);
-    if (!ms.length) return;
+    let ids = (m.members || []).filter(id => mem(id));
+    if (!ids.length) return;
+    let wasEmpty = m.wasEmpty;
+    if (welcome && welcome.el.isConnected) { ids = Array.from(new Set(welcome.ids.concat(ids))); wasEmpty = welcome.wasEmpty || wasEmpty; welcome.el.close(); }
+    const ms = ids.map(mem);
     const now = new Date(), end = addDays(startOfDay(now), 1);
-    const ids = new Set(ms.map(x => x.id));
-    const next = occurrences(allEvents(st), now, end).filter(o => o.start > now || o.allDay).filter(o => !(o.ev.memberIds || []).length || o.ev.memberIds.some(i => ids.has(i))).slice(0, 3);
-    const notes = (st.notes || []).filter(n => n.to && ids.has(n.to)).length;
+    const set = new Set(ids);
+    const next = occurrences(allEvents(st), now, end).filter(o => o.start > now || o.allDay).filter(o => !(o.ev.memberIds || []).length || o.ev.memberIds.some(i => set.has(i))).slice(0, ms.length > 1 ? 4 : 3);
+    const notes = (st.notes || []).filter(n => n.to && set.has(n.to)).length;
     const names = ms.map(x => x.name);
     const who = names.length > 1 ? names.slice(0, -1).join(', ') + ' y ' + names[names.length - 1] : names[0];
     const h = now.getHours(), hi = h < 6 ? '¡Buenas noches' : h < 13 ? '¡Buenos días' : h < 21 ? '¡Hola' : '¡Buenas noches';
+    const title = ms.length > 1 ? `¡Bienvenidos, ${who}! 👋` : `${hi}, ${who}! 👋`;
     const w = FC.weather && FC.weather.current;
-    showOverlay(html`<div class="welcome glass strong no-refract">
+    const secs = Math.max(5, Math.min(600, +c.greetSec || 15));
+    const el = showOverlay(html`<div class="welcome glass strong no-refract">
         <div class="wl-avs">${ms.map(x => html`<div class="wl-av" style="--c:${safeColor(x.color)}">${avatar(x)}</div>`)}</div>
-        <h1>${hi}, ${who}! 👋</h1>
-        <p class="muted">${m.wasEmpty ? 'Bienvenidos a casa' : 'Qué bien que estés en casa'}${w ? html` · ${wIcon(w.weather_code, w.is_day)} ${Math.round(w.temperature_2m)}°` : ''}</p>
+        <h1>${title}</h1>
+        <p class="muted">${ms.length > 1 ? 'Qué bien que estéis en casa' : wasEmpty ? 'Ya estás en casa 🏡' : 'Qué bien que estés en casa'}${w ? html` · ${wIcon(w.weather_code, w.is_day)} ${Math.round(w.temperature_2m)}°` : ''}</p>
         ${next.length ? html`<div class="wl-list">${next.map(o => html`<div class="wl-ev" style="--c:${evColor(o.ev)}"><b>${o.allDay ? 'Hoy' : hm(o.start)}</b> ${o.ev.emoji || ''} ${eventTitle(o)}</div>`)}</div>` : html`<p class="wl-free">Nada más en la agenda hoy ✨</p>`}
-        ${notes ? html`<p class="wl-notes">📝 Tienes ${notes} ${notes === 1 ? 'nota' : 'notas'} en el muro</p>` : ''}
-      </div>`, { timeout: 14000, id: 'welcome' });
+        ${notes ? html`<p class="wl-notes">📝 ${ms.length > 1 ? 'Tenéis' : 'Tienes'} ${notes} ${notes === 1 ? 'nota' : 'notas'} en el muro</p>` : ''}
+        <div class="wl-bar" style="animation-duration:${secs}s"></div>
+      </div>`, { timeout: secs * 1000, id: 'welcome' });
+    welcome = { el, ids, wasEmpty };
     FC.play('chime');
   });
 
