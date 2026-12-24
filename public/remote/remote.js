@@ -186,7 +186,8 @@
         <form class="row st-form" data-form="mystatus"><input name="text" type="text" maxlength="60" placeholder="✍️ Escribe algo: «Llego a las 8»…" value="${myStatus.text || ''}" autocomplete="off"><button class="btn glass press primary">Poner</button></form>
         <div class="st-sugs">${['Llego en 10 min', 'Vuelvo para cenar', 'En casa de la abuela', 'En el médico', 'Comprando', 'Llámame si necesitas algo'].map(t => html`<button class="mchip" data-sttext="${t}"><span>${t}</span></button>`)}</div>
         <div class="tag">Mi estado</div>
-        <div class="mchips">${FC.STATUSES.filter(s => !s.hidden).map(s => html`<label class="mchip" style="--c:${s.color}"><input type="radio" name="mystatus" value="${s.id}" ${myStatus.status === s.id ? 'checked' : ''} data-status="${s.id}"><span>${s.emoji} ${s.label}</span></label>`)}</div>
+        <div class="mchips">${FC.STATUSES.filter(s => !s.hidden).map(s => html`<label class="mchip" style="--c:${s.color}"><input type="radio" name="mystatus" value="${s.id}" ${myStatus.status === s.id ? 'checked' : ''} data-status="${s.id}"><span>${s.emoji} ${s.label}</span></label>`)}<label class="mchip" style="--c:#adb5bd"><input type="radio" name="mystatus" value="" ${!myStatus.status ? 'checked' : ''} data-status="none"><span>➖ Nada</span></label></div>
+        <small class="muted">Toca otra vez tu estado para quitarlo.</small>
         <div class="tag">¿Cómo me siento hoy?</div>
         <div class="emojis">${FC.MOODS.map(e => html`<button class="${myMood === e ? 'on' : ''}" data-mood="${e}">${e}</button>`)}</div>
       </section>
@@ -1226,6 +1227,19 @@
     });
   }
 
+  // Tocar el estado que ya tienes lo desmarca (un radio normal no deja)
+  let stWasOn = null;
+  document.addEventListener('pointerdown', e => {
+    const inp = e.target.closest('label.mchip') && e.target.closest('label.mchip').querySelector('input[data-status]');
+    stWasOn = inp && inp.checked && inp.dataset.status !== 'none' ? inp : null;
+  }, true);
+  document.addEventListener('click', e => {
+    const inp = stWasOn; stWasOn = null;
+    if (!inp || !e.target.closest('label.mchip') || !e.target.closest('label.mchip').contains(inp)) return;
+    e.preventDefault(); inp.checked = false;
+    FC.merge('statuses', { [me]: { status: '', text: '', ts: Date.now() } }); FC.play('pop'); toast('Sin estado');
+  }, true);
+
   document.addEventListener('change', async e => {
     const t = e.target, d = t.dataset;
     if (d.set) { let v = t.value; if (d.num) v = +v; if (d.set === 'pin' && !/^\d{4,8}$/.test(v)) return toast('El PIN debe tener de 4 a 8 cifras'); FC.merge('settings', { [d.set]: v }); }
@@ -1236,6 +1250,7 @@
     else if (d.pres) FC.merge('settings', { presence: { [d.pres]: d.bool ? t.checked : d.num ? +t.value : t.value } });
     else if (d.rule) setRule(d.rule, t);
     else if (d.localq) { localStorage.setItem('fc_q', t.value); Glass.setQuality(t.value); }
+    else if (d.status === 'none') { FC.merge('statuses', { [me]: { status: '', text: '', ts: Date.now() } }); FC.play('pop'); toast('Sin estado'); }
     else if (d.status) { const cur = (S().statuses || {})[me] || {}; FC.merge('statuses', { [me]: { status: d.status, text: cur.text || '', ts: Date.now() } }); FC.play('pop'); }
     else if (d.meal) {
       const [date, slot] = d.meal.split('|');
