@@ -386,6 +386,7 @@
         ws.onmessage = e => {
           let m; try { m = JSON.parse(e.data); } catch (_) { return; }
           if (m.t === 'hello') {
+            if (checkVersion(m.v)) return;
             this.state = m.state; this.weather = m.weather; this.presence = m.presence || null; this.offset = m.serverTime - Date.now();
             this.connected = true; this.emit('connected', m); this.emit('change', '*');
           } else if (m.t === 'col') {
@@ -413,6 +414,39 @@
       open();
     }
   };
+
+  // ------------------------------------------------------------ actualización automática
+  // Si el servidor tiene una versión nueva de la app, la página se recarga sola (también al volver a abrir la app).
+  const inBrowser = typeof document !== 'undefined' && !!document.querySelector;
+  const MY_VERSION = inBrowser ? ((document.querySelector('meta[name="fc-version"]') || {}).content || '') : '';
+  function checkVersion(v) {
+    if (!v || !MY_VERSION || v === MY_VERSION) return false;
+    // Evita bucles si algo intermedio sigue sirviendo la página vieja
+    const k = 'fc_reload_' + v, n = +(sessionStorage.getItem(k) || 0);
+    if (n >= 2) return false;
+    sessionStorage.setItem(k, n + 1);
+    try { toast('✨ Hay una versión nueva. Actualizando…'); } catch (e) {}
+    setTimeout(() => FC.reload(), 600);
+    return true;
+  }
+  FC.version = MY_VERSION;
+  FC.reload = () => {
+    const u = new URL(location.href);
+    u.searchParams.set('_', Date.now().toString(36)); // dirección nueva: se salta cualquier caché
+    location.replace(u.toString());
+  };
+  let lastCheck = 0;
+  const checkRemote = () => {
+    if (Date.now() - lastCheck < 15000) return;
+    lastCheck = Date.now();
+    fetch('/api/version', { cache: 'no-store' }).then(r => r.json()).then(r => checkVersion(r.v)).catch(() => {});
+  };
+  if (inBrowser) {
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkRemote(); });
+    window.addEventListener('pageshow', e => { if (e.persisted) checkRemote(); });
+    // Limpia el «?_=» de la dirección tras recargar
+    if (/[?&]_=/.test(location.search)) { const u = new URL(location.href); u.searchParams.delete('_'); history.replaceState(null, '', u.pathname + u.search + u.hash); }
+  }
 
   window.FC = FC;
   Object.assign(FC, {

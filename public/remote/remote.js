@@ -495,6 +495,9 @@
           <label class="field">PIN<input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="8" value="${s.pin}" data-set="pin"></label>
           ${String(s.pin || '').length < 6 ? html`<small class="muted">Para usar el mando fuera de casa el PIN debe tener 6 cifras o más.</small>` : ''}
           <button class="btn glass press danger" data-act="revoke">Desconectar todos los móviles</button></section>
+        <section class="sec glass"><header><h2>📲 Esta app</h2><span class="chip">v ${FC.version || '—'}</span></header>
+          <p class="muted" style="margin:0">Se actualiza sola al abrirla cuando hay cambios. Si algo no aparece, recárgala.</p>
+          <button class="btn glass press" data-act="app-reload">🔄 Recargar la app</button></section>
         <section class="sec glass"><header><h2>💾 Copia de seguridad</h2></header>
           <a class="btn glass press" href="/api/export?token=${encodeURIComponent(FC.token)}" download>⬇️ Descargar copia</a>
           <label class="btn glass press">⬆️ Restaurar copia<input type="file" accept="application/json" hidden data-import="1"></label></section>`;
@@ -1056,6 +1059,7 @@
       fd => { FC.merge('statuses', { [me]: { status: fd.get('status'), text: fd.get('text').trim(), ts: Date.now() } }); }),
     'sec-refresh': () => loadSecurity(),
     'push-on': () => pushOn(),
+    'app-reload': () => { toast('Recargando…'); setTimeout(() => FC.reload(), 300); },
     'pw-start': () => { Object.assign(pw, { step: (S().members || []).length ? 1 : 0, member: '', pick: null, searched: false }); if (!pw.step) toast('Añade antes a la familia en Ajustes'); render(); wzTop(); },
     'pw-cancel': () => { pw.step = 0; render(); },
     'pw-scan': () => { pw.searched = true; FC.act('presenceScan'); },

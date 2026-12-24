@@ -151,6 +151,9 @@ El instalador también te dice la dirección del mando y el PIN.
   Chromium (sin `kiosk.sh`), elige *Ligera* en el móvil: *Más → Ajustes → Aspecto → Calidad*, o abre
   `http://localhost:3000/display/?q=lite`.
 
+**Las apps del móvil se actualizan solas:** cada vez que abres el mando, mira si en la Raspberry hay una versión
+nueva y, si la hay, se recarga sola. Si algo no aparece, en *Más → Ajustes → Esta app* hay un botón **Recargar la app**.
+
 ### Fotos desde un USB
 
 Conecta el USB a la Raspberry (Raspberry Pi OS lo monta solo en `/media/TU_USUARIO/NOMBRE_DEL_USB`) y en el móvil

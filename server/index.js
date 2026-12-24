@@ -17,6 +17,20 @@ const ics = require('./ics');
 
 const PORT = parseInt(process.env.PORT || '3000', 10);
 const PUBLIC = path.join(__dirname, '..', 'public');
+// Versión de la app: cambia cuando cambia cualquier archivo de public/. Va en las direcciones de los
+// .js/.css para que ni Cloudflare ni el móvil sirvan copias viejas, y los clientes se recargan solos al cambiar.
+function computeVersion() {
+  const h = crypto.createHash('sha1');
+  (function walk(d) {
+    for (const n of fs.readdirSync(d).sort()) {
+      const f = path.join(d, n), st = fs.statSync(f);
+      if (st.isDirectory()) walk(f); else h.update(n + ':' + st.size + ':' + st.mtimeMs);
+    }
+  })(PUBLIC);
+  return h.digest('hex').slice(0, 10);
+}
+const APP_VERSION = computeVersion();
+const NO_STORE = { 'Cache-Control': 'no-store, max-age=0', 'CDN-Cache-Control': 'no-store', 'Cloudflare-CDN-Cache-Control': 'no-store' };
 
 store.load();
 const S = () => store.state;
@@ -230,6 +244,7 @@ async function handleApi(req, res, url) {
     return issueToken(req, res, 'handoff', h.member);
   }
 
+  if (p === '/api/version') return send(res, 200, { v: APP_VERSION }, undefined, NO_STORE);
   if (p === '/api/session') return send(res, 200, { ok: isAuthed(req, url), local: isLocal(req), lan: isLan(req), pairOutside: !!S().settings.allowRemotePairing });
 
   if (!isAuthed(req, url)) return send(res, 401, { error: 'No autorizado' });
@@ -386,9 +401,22 @@ function serveStatic(req, res, url) {
       if (!path.extname(p)) { res.writeHead(301, { Location: url.pathname + '/' }); return res.end(); }
       return send(res, 404, 'No encontrado', 'text/plain');
     }
-    const type = MIME[path.extname(file).toLowerCase()] || 'application/octet-stream';
-    const cache = base === store.PHOTO_DIR ? 'public, max-age=31536000, immutable' : 'no-cache';
-    res.writeHead(200, { 'Content-Type': type, 'Content-Length': stat.size, 'Cache-Control': cache });
+    const ext = path.extname(file).toLowerCase();
+    const type = MIME[ext] || 'application/octet-stream';
+    if (base !== store.PHOTO_DIR && ext === '.html') {
+      // Las páginas nunca se guardan en caché y enlazan cada archivo con la versión actual
+      return fs.readFile(file, 'utf8', (e, txt) => {
+        if (e) return send(res, 500, 'Error', 'text/plain');
+        const out = txt.replace(/(<(?:script|link)\b[^>]*?\s(?:src|href)=")([^"?#:]+\.(?:js|css|webmanifest))"/g, `$1$2?v=${APP_VERSION}"`)
+          .replace('<head>', `<head>\n  <meta name="fc-version" content="${APP_VERSION}">`);
+        res.writeHead(200, Object.assign({ 'Content-Type': type }, NO_STORE));
+        res.end(out);
+      });
+    }
+    let headers;
+    if (base === store.PHOTO_DIR || url.searchParams.get('v') === APP_VERSION) headers = { 'Cache-Control': 'public, max-age=31536000, immutable' };
+    else headers = Object.assign({}, NO_STORE);
+    res.writeHead(200, Object.assign({ 'Content-Type': type, 'Content-Length': stat.size }, headers));
     fs.createReadStream(file).pipe(res);
   });
 }
@@ -467,7 +495,7 @@ wss.on('connection', ws => {
   ws.on('pong', () => { ws.isAlive = true; markLan(ws); });
   markLan(ws);
   ws.send(JSON.stringify({
-    t: 'hello', role: ws.role, serverTime: Date.now(), state: store.publicState(), weather, presence: presence.snapshot(),
+    t: 'hello', v: APP_VERSION, role: ws.role, serverTime: Date.now(), state: store.publicState(), weather, presence: presence.snapshot(),
     live: [...pendingStrokes.values()], announcements: announcements.filter(a => Date.now() - a.ts < 10 * 60e3)
   }));
   ws.on('message', raw => {
