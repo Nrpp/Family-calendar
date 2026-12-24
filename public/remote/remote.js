@@ -495,7 +495,7 @@
           <form class="quick-add" data-form="geo"><input name="q" type="search" placeholder="Busca tu ciudad"><button class="btn glass press">🔎</button></form><div id="geo-res" class="col"></div></section>
         <section class="sec glass"><header><h2>📥 Calendarios externos (ICS)</h2></header>
           <p class="muted" style="margin:0">Google Calendar: Configuración → tu calendario → «Dirección secreta en formato iCal». También iCloud y Outlook.</p>
-          ${(s.icsFeeds || []).map(f => html`<div class="item"><span class="grow"><span class="t">${FC.typeInfo(st, f.type || 'evento').emoji} ${f.name}</span><br><small class="ellipsis" style="display:block;max-width:14rem">${f.url}</small></span><div class="acts"><button data-delfeed="${f.id}">✕</button></div></div>`)}
+          ${(s.icsFeeds || []).map(f => html`<div class="item"><button class="feed-ic press" data-feedicon="${f.id}" title="Cambiar el icono">${feedIcon(f)}</button><span class="grow"><span class="t">${f.name}</span><br><small class="ellipsis" style="display:block;max-width:14rem">${f.url}</small></span><div class="acts"><button data-delfeed="${f.id}">✕</button></div></div>`)}
           <form class="col" data-form="feed"><input name="name" type="text" placeholder="Nombre (ej: Trabajo de Mamá)" required><input name="url" type="url" placeholder="https://… .ics" required>
             <select name="memberId"><option value="">Sin persona</option>${(st.members || []).map(m => html`<option value="${m.id}">${m.name}</option>`)}</select>
             <div class="tag">¿De qué tipo son sus eventos?</div>${typeChips('evento', 'ftype')}
@@ -589,6 +589,17 @@
   }
   const memberChips = (name, selected = [], type = 'checkbox') => html`<div class="mchips">${(S().members || []).map(m => html`<label class="mchip" style="--c:${safeColor(m.color)}"><input type="${type}" name="${name}" value="${m.id}" ${selected.includes(m.id) ? 'checked' : ''}><span>${m.emoji} ${m.name}</span></label>`)}</div>`;
 
+  // Icono de un calendario ICS: el que le hayas puesto o, si no, el de su tipo
+  const feedIcon = f => f.emoji || FC.typeInfo(S(), f.type || 'evento').emoji;
+  function changeFeedIcon(id) {
+    const feeds = S().settings.icsFeeds || [], f = feeds.find(x => x.id === id); if (!f) return;
+    const v = prompt(`Icono para «${f.name}» (un emoji, ej: 💼 🏫 ⚽). Déjalo vacío para usar el de su tipo.`, f.emoji || '');
+    if (v === null) return;
+    const emoji = [...v.trim()].slice(0, 4).join('');
+    FC.merge('settings', { icsFeeds: feeds.map(x => x.id === id ? Object.assign({}, x, { emoji }) : x) });
+    toast(emoji ? `Icono cambiado a ${emoji}` : 'Usando el icono de su tipo');
+  }
+
   // Calendarios donde se puede guardar: la app («Familia») y los ICS de Google conectados
   const writableFeeds = () => { const w = new Set(((S().settings.gcalStatus || {}).writable) || []); return (S().settings.icsFeeds || []).filter(f => w.has(f.id)); };
   function calChips(sel) {
@@ -597,8 +608,8 @@
     if (!w.length && !locked.length) return '';
     return html`<div class="tag">📒 ¿En qué calendario?</div><div class="mchips cal-chips">
       <label class="mchip"><input type="radio" name="calfeed" value="" ${sel ? '' : 'checked'}><span>🏠 Familia</span></label>
-      ${w.map(f => html`<label class="mchip"><input type="radio" name="calfeed" value="${f.id}" ${sel === f.id ? 'checked' : ''}><span>🟦 ${f.name}</span></label>`)}
-      ${locked.map(f => html`<span class="mchip locked" data-sub="mas|ajustes"><span>🔒 ${f.name}</span></span>`)}</div>
+      ${w.map(f => html`<label class="mchip"><input type="radio" name="calfeed" value="${f.id}" ${sel === f.id ? 'checked' : ''}><span>${feedIcon(f)} ${f.name}</span></label>`)}
+      ${locked.map(f => html`<span class="mchip locked" data-sub="mas|ajustes"><span>🔒 ${feedIcon(f)} ${f.name}</span></span>`)}</div>
       ${locked.length && !g.connected ? html`<small class="muted">Para guardar en tus calendarios de Google, conéctalos en <b>Ajustes → Escribir en Google Calendar</b>.</small>` : ''}`;
   }
 
@@ -738,7 +749,7 @@
     const w = new Set(g.writable || []);
     if (g.connected) return html`<section class="sec glass"><header><h2>✍️ Escribir en Google Calendar</h2><span class="chip">✅ Conectado</span></header>
       <p class="muted" style="margin:0">Al crear un evento, elige en <b>«¿En qué calendario?»</b> dónde guardarlo. También puedes cambiar y borrar sus eventos desde aquí.</p>
-      ${google.map(f => html`<div class="item"><span class="dev-ic">${w.has(f.id) ? '🟦' : '⚠️'}</span><span class="grow"><span class="t">${f.name}</span><br><small>${w.has(f.id) ? 'Se puede guardar aquí' : 'No está en la cuenta de Google conectada (¿es de otra persona?)'}</small></span></div>`)}
+      ${google.map(f => html`<div class="item"><span class="dev-ic">${w.has(f.id) ? feedIcon(f) : '⚠️'}</span><span class="grow"><span class="t">${f.name}</span><br><small>${w.has(f.id) ? 'Se puede guardar aquí' : 'No está en la cuenta de Google conectada (¿es de otra persona?)'}</small></span></div>`)}
       <div class="row"><button class="btn glass press grow" data-act="gcal-refresh">🔄 Comprobar</button><button class="btn glass press" data-act="gcal-off">Desconectar</button></div>
       <small class="muted">Cada persona con su propia cuenta de Google puede conectar la suya repitiendo los pasos con su script.</small></section>`;
     return html`<section class="sec glass gsetup"><header><h2>✍️ Escribir en Google Calendar</h2></header>
@@ -1137,7 +1148,7 @@
   }
 
   document.addEventListener('click', e => {
-    const t = e.target.closest('[data-tab],[data-me],[data-nav],[data-cal],[data-calmode],[data-screen],[data-ann],[data-timer],[data-mood],[data-act],[data-del],[data-edit],[data-showday],[data-pin],[data-react],[data-sub],[data-shop],[data-chore],[data-editchore],[data-give],[data-redeem],[data-step],[data-editroutine],[data-vote],[data-closepoll],[data-delphoto],[data-pickfolder],[data-newtype],[data-deltype],[data-copycal],[data-ptest],[data-pdel],[data-presmode],[data-pwmember],[data-pwos],[data-pwpick],[data-revoke],[data-secfilter],[data-editmember],[data-delfeed],[data-geo],[data-bcolor],[data-bsize],[data-btool],[data-bbg],[data-bact],[data-bload]');
+    const t = e.target.closest('[data-tab],[data-me],[data-nav],[data-cal],[data-calmode],[data-screen],[data-ann],[data-timer],[data-mood],[data-act],[data-del],[data-edit],[data-showday],[data-pin],[data-react],[data-sub],[data-shop],[data-chore],[data-editchore],[data-give],[data-redeem],[data-step],[data-editroutine],[data-vote],[data-closepoll],[data-delphoto],[data-pickfolder],[data-newtype],[data-deltype],[data-feedicon],[data-copycal],[data-ptest],[data-pdel],[data-presmode],[data-pwmember],[data-pwos],[data-pwpick],[data-revoke],[data-secfilter],[data-editmember],[data-delfeed],[data-geo],[data-bcolor],[data-bsize],[data-btool],[data-bbg],[data-bact],[data-bload]');
     if (!t) return;
     const d = t.dataset, st = S();
     if (d.tab) { tab = d.tab; localStorage.setItem('fc_tab', tab); if (tab === 'mas') sub.mas = ''; $('#page').scrollTop = 0; render(); }
@@ -1172,6 +1183,7 @@
     else if (d.closepoll) { const p = st.polls.find(x => x.id === d.closepoll); if (p) FC.update('polls', p.id, { closed: !p.closed }); }
     else if (d.delphoto) { if (confirm(d.usb ? '¿Dejar de mostrar esta foto? (no se borra del USB)' : '¿Borrar esta foto?')) FC.act('photoDelete', { id: d.delphoto }); }
     else if (d.newtype) newCustomType(t);
+    else if (d.feedicon) changeFeedIcon(d.feedicon);
     else if (d.copycal) { (navigator.clipboard ? navigator.clipboard.writeText(d.copycal) : Promise.reject()).then(() => toast('Dirección copiada 📋'), () => prompt('Copia la dirección:', d.copycal)); }
     else if (d.ptest) { FC.act('presenceTest', { mac: d.ptest }); toast('Llamando al móvil por Bluetooth… 📡'); }
     else if (d.pdel) { if (confirm('¿Quitar este móvil? Ya no se usará para saber si está en casa.')) FC.act('presenceRemove', { id: d.pdel }); }
