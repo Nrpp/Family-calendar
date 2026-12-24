@@ -203,6 +203,11 @@ la WiFi y pulsa *Más → Ajustes → Usar fuera de casa → Activar en este mó
 (guárdalo en la pantalla de inicio del móvil). Si algún día necesitas emparejar desde fuera, hay un interruptor
 en Ajustes («Emparejar móviles nuevos desde fuera de casa»); entonces el PIN debe tener 6 cifras o más.
 
+**Móviles y accesos:** en *Más → 🔐 Móviles y accesos* ves cada móvil emparejado (de quién es, qué móvil,
+cuándo se usó por última vez y si fue en casa o fuera) y puedes desconectar uno con ✕: deja de funcionar al
+instante. Debajo está el registro: emparejados nuevos, activaciones para fuera, PIN incorrectos, intentos de
+emparejar desde fuera y conexiones desde Internet, con su IP.
+
 **Menos robots (gratis, sin tarjeta):** en Cloudflare, *Security → WAF → Custom rules*, bloquea los países que
 no uses (`Country` `is not in` `Spain`…) y activa *Security → Bots → Bot Fight Mode*.
 

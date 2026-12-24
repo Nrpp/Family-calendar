@@ -367,6 +367,10 @@
           const was = this.connected;
           this.connected = false;
           if (was) this.emit('disconnected');
+          // Este móvil ha sido desconectado desde Ajustes (o su emparejamiento ya no vale)
+          if (ev.code === 4001) return this.emit('revoked');
+          if (role === 'remote' && delay > 3000) fetch('/api/session', { headers: this.token ? { Authorization: 'Bearer ' + this.token } : {} })
+            .then(r => r.json()).then(r => { if (r && r.ok === false) this.emit('revoked'); }).catch(() => {});
           setTimeout(open, delay);
           delay = Math.min(delay * 1.7, 15000);
         };

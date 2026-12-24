@@ -146,9 +146,43 @@ async function refreshIcs() {
 const failed = new Map(); // intentos de PIN fallidos por IP
 const outsideFails = { n: 0, t: Date.now() };
 const handoffs = new Map(); // códigos para activar fuera de casa un móvil emparejado en casa
-function issueToken(req, res) {
+
+// ---------------------------------------------------------------- móviles y registro de accesos
+// Los móviles se identifican por un resumen del token (el token en sí nunca sale del servidor).
+const devId = t => crypto.createHash('sha256').update(String(t)).digest('hex').slice(0, 12);
+const shortUa = req => String(req.headers['user-agent'] || '').slice(0, 160);
+const recentAudit = new Map(); // evita repetir el mismo aviso muchas veces seguidas
+function audit(type, req, extra = {}, every = 0) {
+  const ip = clientIp(req);
+  if (every) {
+    const k = type + '|' + ip + '|' + (extra.dev || '');
+    if (Date.now() - (recentAudit.get(k) || 0) < every) return;
+    recentAudit.set(k, Date.now());
+    if (recentAudit.size > 2000) recentAudit.clear();
+  }
+  const log = store.secrets.log = store.secrets.log || [];
+  const tok = extra.dev && Object.entries(store.secrets.tokens).find(([t]) => devId(t) === extra.dev);
+  log.push(Object.assign({ ts: Date.now(), type, ip, outside: viaProxy(req), ua: shortUa(req), member: tok ? tok[1].member : undefined }, extra));
+  if (log.length > 400) log.splice(0, log.length - 400);
+  store.save();
+}
+// Apunta cuándo y desde dónde se usó cada móvil por última vez (sin escribir en la SD a cada momento)
+function touch(token, req) {
+  const meta = store.secrets.tokens[token]; if (!meta) return;
+  const ip = clientIp(req), out = viaProxy(req);
+  const changed = meta.lastIp !== ip || !!meta.lastOutside !== out;
+  if (!changed && Date.now() - (meta.lastSeen || 0) < 10 * 60e3) return;
+  meta.lastSeen = Date.now(); meta.lastIp = ip; meta.lastOutside = out || undefined; meta.ua = shortUa(req) || meta.ua;
+  store.save();
+}
+function kickToken(token) {
+  for (const c of wss.clients) if (c.token === token) { try { c.close(4001, 'revocado'); } catch (e) {} }
+}
+
+function issueToken(req, res, how, member) {
   const token = crypto.randomBytes(18).toString('base64url');
-  store.secrets.tokens[token] = { created: Date.now(), ua: String(req.headers['user-agent'] || '').slice(0, 120), outside: viaProxy(req) || undefined };
+  store.secrets.tokens[token] = { member: member || undefined, created: Date.now(), ua: shortUa(req), outside: viaProxy(req) || undefined, lastSeen: Date.now(), lastIp: clientIp(req), lastOutside: viaProxy(req) || undefined };
+  audit(how || 'paired', req, { dev: devId(token) });
   store.save();
   return send(res, 200, { token }, 'application/json', { 'Set-Cookie': `fc_token=${token}; Path=/; Max-Age=31536000; SameSite=Lax; HttpOnly${https(req) ? '; Secure' : ''}` });
 } // fallos desde Internet, entre todas las IP
@@ -161,24 +195,25 @@ async function handleApi(req, res, url) {
     const ip = clientIp(req), lan = isLan(req);
     const f = failed.get(ip) || { n: 0, t: Date.now() };
     if (Date.now() - f.t > 5 * 60e3) { f.n = 0; f.t = Date.now(); }
-    if (f.n >= (lan ? 15 : 6)) return send(res, 429, { error: 'Demasiados intentos. Espera unos minutos.' });
+    if (f.n >= (lan ? 15 : 6)) { audit('locked', req, {}, 5 * 60e3); return send(res, 429, { error: 'Demasiados intentos. Espera unos minutos.' }); }
     // Desde Internet, además, un límite común para todos: frena a quien pruebe desde muchas IP
     if (!lan) {
       if (Date.now() - outsideFails.t > 15 * 60e3) { outsideFails.n = 0; outsideFails.t = Date.now(); }
-      if (outsideFails.n >= 30) return send(res, 429, { error: 'Demasiados intentos desde fuera de casa. Prueba dentro de un rato.' });
+      if (outsideFails.n >= 30) return audit('locked', req, {}, 5 * 60e3), send(res, 429, { error: 'Demasiados intentos desde fuera de casa. Prueba dentro de un rato.' });
     }
     // Por defecto, los móviles nuevos solo se emparejan en la WiFi de casa. Se responde antes de mirar
     // el PIN: desde fuera no se puede ni probar.
     if (!lan && !st.settings.allowRemotePairing) {
+      audit('outside-refused', req, {}, 10 * 60e3);
       return send(res, 403, { error: 'Desde fuera de casa no se pueden emparejar móviles nuevos. Conéctate a la WiFi de casa, mete el PIN y después funcionará también fuera.', code: 'home-only' });
     }
     const body = await readBody(req).catch(() => ({}));
-    if (String(body.pin || '') !== String(st.settings.pin)) { f.n++; failed.set(ip, f); if (!lan) outsideFails.n++; return send(res, 401, { error: 'PIN incorrecto' }); }
+    if (String(body.pin || '') !== String(st.settings.pin)) { if (!lan || String(body.pin || '').length >= String(st.settings.pin).length) audit('pin-fail', req); f.n++; failed.set(ip, f); if (!lan) outsideFails.n++; return send(res, 401, { error: 'PIN incorrecto' }); }
     if (!lan && String(st.settings.pin).length < 6) {
       return send(res, 403, { error: 'Para usar el mando fuera de casa, el PIN tiene que tener 6 cifras o más. Cámbialo en Más → Ajustes estando en la WiFi de casa.' });
     }
     failed.delete(ip);
-    return issueToken(req, res);
+    return issueToken(req, res, 'paired');
   }
 
   // Paso de un móvil ya emparejado en casa a la dirección de Internet: código de un solo uso, 10 minutos
@@ -188,17 +223,42 @@ async function handleApi(req, res, url) {
     if (f.n >= 10) return send(res, 429, { error: 'Demasiados intentos. Espera unos minutos.' });
     const body = await readBody(req).catch(() => ({}));
     const h = handoffs.get(String(body.code || ''));
-    if (!h || h.exp < Date.now()) { f.n++; failed.set(ip, f); return send(res, 401, { error: 'El enlace ha caducado. Vuelve a pulsarlo desde casa.' }); }
+    if (!h || h.exp < Date.now()) { audit('handoff-fail', req); f.n++; failed.set(ip, f); return send(res, 401, { error: 'El enlace ha caducado. Vuelve a pulsarlo desde casa.' }); }
     handoffs.delete(String(body.code));
-    return issueToken(req, res);
+    return issueToken(req, res, 'handoff', h.member);
   }
 
   if (p === '/api/session') return send(res, 200, { ok: isAuthed(req, url), local: isLocal(req), lan: isLan(req), pairOutside: !!S().settings.allowRemotePairing });
 
   if (!isAuthed(req, url)) return send(res, 401, { error: 'No autorizado' });
+  { const t = tokenOf(req, url); if (store.secrets.tokens[t]) touch(t, req); }
 
   // Desde Internet solo se ofrece el mando: nada que sea propio de la pantalla
   if (viaProxy(req) && (p === '/api/pairqr' || p === '/api/wifiqr' || p === '/api/export' || p === '/api/import')) return send(res, 403, { error: 'Solo desde casa' });
+  if (p === '/api/devices') {
+    const mine = tokenOf(req, url);
+    const devices = Object.entries(store.secrets.tokens).map(([t, m]) => ({
+      id: devId(t), created: m.created, lastSeen: m.lastSeen, lastIp: m.lastIp, outside: !!m.lastOutside, everOutside: !!(m.outside || m.lastOutside),
+      ua: m.ua, member: m.member, current: t === mine, online: [...wss.clients].some(c => c.token === t)
+    })).sort((a, b) => (b.lastSeen || b.created) - (a.lastSeen || a.created));
+    return send(res, 200, { devices, log: (store.secrets.log || []).slice(-150).reverse() });
+  }
+  if (p === '/api/devices/me' && req.method === 'POST') {
+    const body = await readBody(req).catch(() => ({}));
+    const meta = store.secrets.tokens[tokenOf(req, url)];
+    if (meta && meta.member !== body.member) { meta.member = String(body.member || '').slice(0, 40) || undefined; store.save(); }
+    return send(res, 200, { ok: true });
+  }
+  if (p === '/api/devices/revoke' && req.method === 'POST') {
+    const body = await readBody(req).catch(() => ({}));
+    const t = Object.keys(store.secrets.tokens).find(k => devId(k) === body.id);
+    if (!t) return send(res, 404, { error: 'Ese móvil ya no está' });
+    const m = store.secrets.tokens[t];
+    delete store.secrets.tokens[t];
+    audit('revoked', req, { target: devId(t), targetMember: m.member, targetUa: m.ua });
+    kickToken(t);
+    return send(res, 200, { ok: true });
+  }
   if (p === '/api/handoff/new' && req.method === 'POST') {
     // Solo desde un móvil ya emparejado y conectado a la WiFi de casa
     if (!isLan(req)) return send(res, 403, { error: 'Hazlo conectado a la WiFi de casa' });
@@ -206,7 +266,8 @@ async function handleApi(req, res, url) {
     if (!/^https:\/\/[^/]+$/.test(base)) return send(res, 400, { error: 'Escribe antes la dirección de Internet (https://…)' });
     const code = crypto.randomBytes(24).toString('base64url');
     for (const [k, v] of handoffs) if (v.exp < Date.now()) handoffs.delete(k);
-    handoffs.set(code, { exp: Date.now() + 10 * 60e3 });
+    const from = store.secrets.tokens[tokenOf(req, url)];
+    handoffs.set(code, { exp: Date.now() + 10 * 60e3, member: from && from.member });
     return send(res, 200, { url: base + '/remote/#pair=' + code });
   }
   if (p === '/api/info') {
@@ -350,6 +411,12 @@ server.on('upgrade', (req, socket, head) => {
   if (url.pathname !== '/ws' || !isAuthed(req, url)) { socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n'); return socket.destroy(); }
   wss.handleUpgrade(req, socket, head, ws => {
     ws.role = url.searchParams.get('role') || (isLocal(req) ? 'display' : 'remote');
+    ws.token = tokenOf(req, url) || '';
+    ws.req = { headers: req.headers, socket: { remoteAddress: req.socket.remoteAddress } };
+    if (store.secrets.tokens[ws.token]) {
+      touch(ws.token, req);
+      if (viaProxy(req)) audit('outside-connect', req, { dev: devId(ws.token) }, 30 * 60e3);
+    }
     ws.isAlive = true;
     wss.emit('connection', ws, req);
   });
@@ -555,7 +622,8 @@ function handleAct(ws, m) {
     }
     case 'icsRefresh': refreshIcs().then(() => reply({ t: 'toast', text: 'Calendarios externos actualizados 🔄' })); return;
     case 'weatherRefresh': refreshWeather(); return;
-    case 'revokeTokens': store.secrets.tokens = {}; store.saveNow(); reply({ t: 'toast', text: 'Todos los móviles tendrán que volver a emparejarse' }); return;
+    case 'revokeTokens': store.secrets.tokens = {}; audit('revoked-all', ws.req || { headers: {}, socket: {} }); store.saveNow();
+      for (const c of wss.clients) if (c.token) { try { c.close(4001, 'revocado'); } catch (e) {} } reply({ t: 'toast', text: 'Todos los móviles tendrán que volver a emparejarse' }); return;
   }
 }
 

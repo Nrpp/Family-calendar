@@ -134,6 +134,7 @@
 
   function render() {
     if (!S()) return;
+    reportMe();
     renderTop(); renderTabs();
     if (!me || !meM()) return whoAmI();
     const page = $('#page');
@@ -289,9 +290,35 @@
   const MAS = [
     { id: 'fotos', icon: '🖼️', label: 'Fotos' }, { id: 'votos', icon: '🗳️', label: 'Votaciones' },
     { id: 'cuentas', icon: '⏳', label: 'Cuentas atrás' }, { id: 'capsula', icon: '💌', label: 'Cápsula del tiempo' },
-    { id: 'pizarras', icon: '🖼️', label: 'Pizarras guardadas' }, { id: 'ajustes', icon: '⚙️', label: 'Ajustes' }
+    { id: 'pizarras', icon: '🖼️', label: 'Pizarras guardadas' }, { id: 'seguridad', icon: '🔐', label: 'Móviles y accesos' },
+    { id: 'ajustes', icon: '⚙️', label: 'Ajustes' }
   ];
   const MASP = {
+    seguridad() {
+      if (!secu.loading && Date.now() - secu.at > 10000) loadSecurity();
+      if (!secu.data) return html`<section class="sec glass"><p class="muted" style="margin:0">Cargando…</p></section>`;
+      const { devices, log } = secu.data;
+      const out = log.filter(e => e.outside);
+      const strange = log.filter(e => ['pin-fail', 'handoff-fail', 'locked'].includes(e.type) && Date.now() - e.ts < 7 * 864e5).length;
+      return html`<section class="sec glass"><header><h2>📱 Móviles emparejados</h2><span class="chip">${devices.length}</span></header>
+          <p class="muted" style="margin:0">Pulsa ✕ en uno que no reconozcas: dejará de funcionar al instante y tendrá que volver a emparejarse en casa.</p>
+          ${devices.length ? devices.map(d => { const m = d.member && FC.member(d.member);
+            return html`<div class="item"><span style="font-size:1.6rem">${deviceIcon(d.ua)}</span><div class="grow" style="min-width:0">
+              <div class="t">${m ? m.emoji + ' ' + m.name : 'Sin nombre'} · ${deviceName(d.ua)}${d.current ? html` <span class="chip">este móvil</span>` : ''}</div>
+              <small>${d.online ? '🟢 conectado ahora' : (d.lastSeen ? 'Última vez ' + ago(d.lastSeen) : 'Aún sin datos de uso')}${d.outside ? ' · 🌍 desde fuera' : d.lastSeen ? ' · 🏠 en casa' : ''}</small><br>
+              <small class="faint">Emparejado ${fmtDate(d.created)}${d.lastIp ? ' · IP ' + d.lastIp : ''}</small></div>
+              <div class="acts"><button data-revoke="${d.id}" title="Desconectar">✕</button></div></div>`; }) : html`<p class="muted" style="margin:0">Ningún móvil emparejado.</p>`}
+        </section>
+        <section class="sec glass"><header><h2>🧾 Registro de accesos</h2>${strange ? html`<span class="chip" style="color:var(--bad)">⚠️ ${strange} fallos esta semana</span>` : ''}</header>
+          <div class="seg" style="align-self:flex-start"><button class="${secu.filter === 'all' ? 'on' : ''}" data-secfilter="all">Todo</button><button class="${secu.filter === 'out' ? 'on' : ''}" data-secfilter="out">Desde fuera (${out.length})</button></div>
+          ${(secu.filter === 'out' ? out : log).slice(0, 80).map(e => { const t = LOGT[e.type] || ['•', e.type]; const m = e.member && FC.member(e.member);
+            return html`<div class="item" style="align-items:flex-start"><span style="font-size:1.25rem">${t[0]}</span><div class="grow" style="min-width:0">
+              <div class="t" style="font-size:.92rem">${t[1]}${m ? ' · ' + m.name : ''}${e.targetMember && FC.member(e.targetMember) ? ' (' + FC.member(e.targetMember).name + ')' : ''}</div>
+              <small>${fmtDate(e.ts)} · ${e.outside ? '🌍 fuera' : '🏠 casa'}${e.ip ? ' · IP ' + e.ip : ''}</small><br><small class="faint">${deviceName(e.ua || e.targetUa)}</small></div></div>`; })}
+          ${log.length ? '' : html`<p class="muted" style="margin:0">Aún no hay nada registrado.</p>`}
+          <button class="btn glass press" data-act="sec-refresh">🔄 Actualizar</button>
+        </section>`;
+    },
     fotos() {
       const ph = (S().photos || []).slice().reverse();
       const folder = S().settings.photoFolder || '';
@@ -646,6 +673,33 @@
     }
   });
 
+  // Móviles emparejados y registro de accesos
+  const secu = { at: 0, loading: false, data: null, filter: 'all' };
+  const LOGT = {
+    paired: ['🆕', 'Móvil nuevo emparejado con el PIN'], handoff: ['📲', 'Móvil activado para usarlo fuera'],
+    'pin-fail': ['❌', 'PIN incorrecto'], 'handoff-fail': ['❌', 'Enlace de activación no válido'], locked: ['⛔', 'Bloqueado por demasiados intentos'],
+    'outside-refused': ['🚫', 'Intento de emparejar desde fuera (rechazado)'], 'outside-connect': ['🌍', 'Mando usado desde fuera'],
+    revoked: ['✂️', 'Móvil desconectado'], 'revoked-all': ['✂️', 'Todos los móviles desconectados']
+  };
+  function loadSecurity() {
+    secu.loading = true; secu.at = Date.now();
+    api('/api/devices').then(d => { secu.data = d; }).catch(() => {})
+      .finally(() => { secu.loading = false; if (tab === 'mas' && sub.mas === 'seguridad') render(); });
+  }
+  function deviceName(ua) {
+    ua = String(ua || ''); if (!ua) return 'Dispositivo desconocido';
+    const os = /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? ((ua.match(/Android [\d.]+; ([^;)]+?)(?: Build|\))/) || [])[1] || 'Android').trim()
+      : /Windows/.test(ua) ? 'Windows' : /Mac OS X/.test(ua) ? 'Mac' : /CrOS/.test(ua) ? 'Chromebook' : /Linux/.test(ua) ? 'Linux' : 'Otro';
+    const br = /SamsungBrowser/.test(ua) ? 'Samsung Internet' : /EdgA?\//.test(ua) ? 'Edge' : /Firefox|FxiOS/.test(ua) ? 'Firefox' : /CriOS|Chrome\//.test(ua) ? 'Chrome' : /Safari/.test(ua) ? 'Safari' : /curl|python|bot|spider|crawl/i.test(ua) ? 'robot' : 'navegador';
+    return os + ' · ' + br;
+  }
+  const deviceIcon = ua => /iPhone|Android.*Mobile|Mobile/.test(ua || '') ? '📱' : /iPad|Tablet|Android/.test(ua || '') ? '📲' : '💻';
+  const fmtDate = ts => ts ? new Date(ts).toLocaleString('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—';
+  // El servidor apunta quién usa cada móvil para que la lista sea fácil de leer
+  let reportedMe = '';
+  function reportMe() { if (me && me !== reportedMe && meM()) { reportedMe = me; api('/api/devices/me', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ member: me }) }).catch(() => { reportedMe = ''; }); } }
+  FC.on('revoked', () => { localStorage.removeItem('fc_token'); FC.token = ''; location.reload(); });
+
   // Carpeta de fotos del USB
   const pf = { at: 0, loading: false, status: null, candidates: [] };
   let photoLimit = 60;
@@ -704,7 +758,7 @@
   }
 
   document.addEventListener('click', e => {
-    const t = e.target.closest('[data-tab],[data-me],[data-nav],[data-cal],[data-calmode],[data-screen],[data-ann],[data-timer],[data-mood],[data-act],[data-del],[data-edit],[data-showday],[data-pin],[data-react],[data-sub],[data-shop],[data-chore],[data-editchore],[data-give],[data-redeem],[data-step],[data-editroutine],[data-vote],[data-closepoll],[data-delphoto],[data-pickfolder],[data-editmember],[data-delfeed],[data-geo],[data-bcolor],[data-bsize],[data-btool],[data-bbg],[data-bact],[data-bload]');
+    const t = e.target.closest('[data-tab],[data-me],[data-nav],[data-cal],[data-calmode],[data-screen],[data-ann],[data-timer],[data-mood],[data-act],[data-del],[data-edit],[data-showday],[data-pin],[data-react],[data-sub],[data-shop],[data-chore],[data-editchore],[data-give],[data-redeem],[data-step],[data-editroutine],[data-vote],[data-closepoll],[data-delphoto],[data-pickfolder],[data-revoke],[data-secfilter],[data-editmember],[data-delfeed],[data-geo],[data-bcolor],[data-bsize],[data-btool],[data-bbg],[data-bact],[data-bload]');
     if (!t) return;
     const d = t.dataset, st = S();
     if (d.tab) { tab = d.tab; localStorage.setItem('fc_tab', tab); if (tab === 'mas') sub.mas = ''; $('#page').scrollTop = 0; render(); }
@@ -732,6 +786,13 @@
     else if (d.vote) { const [pollId, optionId] = d.vote.split('|'); FC.act('vote', { pollId, optionId, voter: me }); }
     else if (d.closepoll) { const p = st.polls.find(x => x.id === d.closepoll); if (p) FC.update('polls', p.id, { closed: !p.closed }); }
     else if (d.delphoto) { if (confirm(d.usb ? '¿Dejar de mostrar esta foto? (no se borra del USB)' : '¿Borrar esta foto?')) FC.act('photoDelete', { id: d.delphoto }); }
+    else if (d.revoke) {
+      const dev = secu.data && secu.data.devices.find(x => x.id === d.revoke);
+      if (!confirm(dev && dev.current ? 'Es ESTE móvil: tendrás que volver a emparejarlo en casa. ¿Seguir?' : '¿Desconectar este móvil? Tendrá que volver a emparejarse en casa.')) return;
+      api('/api/devices/revoke', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: d.revoke }) })
+        .then(() => { toast('Móvil desconectado ✂️'); loadSecurity(); }).catch(() => toast('No se pudo', 'bad'));
+    }
+    else if (d.secfilter) { secu.filter = d.secfilter; render(); }
     else if (d.pickfolder !== undefined) { pf.status = null; pf.at = Date.now(); FC.merge('settings', { photoFolder: d.pickfolder }); toast(d.pickfolder ? 'Carpeta elegida 📁' : 'Carpeta quitada'); render(); }
     else if (d.editmember) memberSheet(st.members.find(x => x.id === d.editmember));
     else if (d.delfeed) FC.merge('settings', { icsFeeds: (st.settings.icsFeeds || []).filter(f => f.id !== d.delfeed) });
@@ -784,6 +845,7 @@
     'status-text': () => sheet(html`<h2>💬 Mi estado</h2><form class="col"><div class="mchips">${FC.STATUSES.map((s, i) => html`<label class="mchip" style="--c:${s.color}"><input type="radio" name="status" value="${s.id}" ${i === 3 ? 'checked' : ''}><span>${s.emoji} ${s.label}</span></label>`)}</div>
       <input name="text" type="text" placeholder="Ej: Llego en 10 minutos" maxlength="60"><button class="btn glass press primary block">Publicar</button></form>`,
       fd => { FC.merge('statuses', { [me]: { status: fd.get('status'), text: fd.get('text').trim(), ts: Date.now() } }); }),
+    'sec-refresh': () => loadSecurity(),
     'pf-scan': () => { pf.status = null; loadPhotoFolder(); render(); },
     'pf-more': () => { photoLimit += 60; render(); },
     'poll-new': () => sheet(html`<h2>🗳️ Nueva votación</h2><form class="col"><input name="q" type="text" placeholder="¿Qué hacemos el sábado?" required>
