@@ -150,12 +150,46 @@ async function refreshWeather() {
 }
 
 // ---------------------------------------------------------------- calendarios externos
+// ---------------------------------------------------------------- escribir en Google Calendar
+const { createGcal } = require('./gcal');
+const gcal = createGcal({ store });
+// Cambios hechos desde la app que el ICS de Google aún no refleja (tarda unos minutos): uid -> { ev | deleted, until }
+const pendingExt = new Map();
+function publishGcalStatus() {
+  const stt = gcal.status(S().settings.icsFeeds || []);
+  if (JSON.stringify(stt) !== JSON.stringify(S().settings.gcalStatus || {})) { S().settings.gcalStatus = stt; store.save(); broadcastCol('settings'); }
+}
+function extFromApp(feed, ev, uid) {
+  return { id: 'ics-' + feed.id + '-' + uid, title: (ev.emoji ? ev.emoji + ' ' : '') + ev.title, start: ev.start, end: ev.end || '', allDay: !!ev.allDay, location: ev.location || '', notes: ev.notes || '',
+    memberIds: feed.memberId ? [feed.memberId] : (ev.memberIds || []), type: feed.type || ev.type || undefined, repeat: ev.repeat || { freq: 'none' }, exdates: [],
+    external: feed.name || 'ICS', feedId: feed.id, uid, readonly: true, pending: true };
+}
+function applyPending(list) {
+  const now = Date.now();
+  for (const [uid, p] of pendingExt) if (p.until < now) pendingExt.delete(uid);
+  const fetched = new Set(list.map(e => e.uid));
+  let out = list.filter(e => { const p = pendingExt.get(e.uid); return !(p && p.deleted); });
+  for (const [uid, p] of pendingExt) {
+    if (p.deleted) continue;
+    if (fetched.has(uid)) { pendingExt.delete(uid); continue; } // Google ya lo tiene: fuera el provisional
+    out.push(p.ev);
+  }
+  return out;
+}
+
 async function refreshIcs() {
   const feeds = S().settings.icsFeeds || [];
   const evs = feeds.length ? await ics.fetchFeeds(feeds) : [];
-  S().extEvents = evs;
+  S().extEvents = applyPending(evs);
   store.save();
   broadcastCol('extEvents');
+  publishGcalStatus();
+}
+function refreshExtSoon() {
+  S().extEvents = applyPending((S().extEvents || []).filter(e => !e.pending));
+  broadcastCol('extEvents');
+  clearTimeout(refreshExtSoon.t); // comprobaciones seguidas hasta que el ICS de Google lo refleje
+  refreshExtSoon.t = setTimeout(function loop(i = 0) { refreshIcs().catch(() => {}); if (pendingExt.size && i < 4) refreshExtSoon.t = setTimeout(() => loop(i + 1), [40e3, 60e3, 180e3, 300e3][i]); }, 20e3);
 }
 
 // ---------------------------------------------------------------- HTTP
@@ -283,6 +317,14 @@ async function handleApi(req, res, url) {
     if (req.method === 'POST') { store.secrets.calToken = ''; calToken(); audit('calfeed-rotated', req); }
     return send(res, 200, { token: calToken(), publicUrl: S().settings.publicUrl || '' });
   }
+  if (p === '/api/gcal/script' && req.method === 'POST') return send(res, 200, { script: gcal.script() });
+  if (p === '/api/gcal/connect' && req.method === 'POST') {
+    const body = await readBody(req).catch(() => ({}));
+    try { const r = await gcal.connect(body.url); publishGcalStatus(); audit('google-connected', req); return send(res, 200, { ok: true, calendars: r.calendars.map(c => c.name) }); }
+    catch (e) { return send(res, 400, { error: e.message }); }
+  }
+  if (p === '/api/gcal/disconnect' && req.method === 'POST') { gcal.disconnect(); publishGcalStatus(); return send(res, 200, { ok: true }); }
+  if (p === '/api/gcal/refresh' && req.method === 'POST') { await gcal.refreshList(); publishGcalStatus(); return send(res, 200, S().settings.gcalStatus); }
   if (p === '/api/demo') return send(res, 200, { items: demoItems(), names: DEMO_NAMES });
   if (p === '/api/demo/remove' && req.method === 'POST') {
     const items = demoItems(); let n = 0;
@@ -681,6 +723,33 @@ function handleAct(ws, m) {
     }
     case 'dismissAnnounce': broadcast({ t: 'dismissAnnounce', annId: m.annId }); return;
     // ---- ¿quién está en casa? (Bluetooth)
+    // ---- guardar o borrar en un calendario de Google (ICS con escritura)
+    case 'gcalSave': {
+      const feed = (st.settings.icsFeeds || []).find(f => f.id === m.feedId);
+      if (!feed || !gcal.writable([feed]).length) return reply({ t: 'toast', text: 'Ese calendario no se puede escribir: conecta Google en Ajustes', kind: 'warn' });
+      const ev = m.ev || {};
+      if (!ev.title || !/^\d{4}-\d{2}-\d{2}/.test(String(ev.start || ''))) return;
+      const clean = { title: String(ev.title).slice(0, 200), emoji: String(ev.emoji || '').slice(0, 8), start: String(ev.start).slice(0, 16), end: String(ev.end || '').slice(0, 16), allDay: !!ev.allDay,
+        location: String(ev.location || '').slice(0, 200), notes: String(ev.notes || '').slice(0, 2000), repeat: ev.repeat || { freq: 'none' }, reminderMin: typeof ev.reminderMin === 'number' ? ev.reminderMin : -1, memberIds: ev.memberIds || [], type: ev.type };
+      const old = m.uid ? String(m.uid) : '';
+      if (old) pendingExt.set(old, { deleted: true, until: Date.now() + 15 * 60e3 });
+      refreshExtSoon();
+      gcal.save(feed, clean, old).then(r => {
+        pendingExt.set(r.id, { ev: extFromApp(feed, clean, r.id), until: Date.now() + 15 * 60e3 });
+        refreshExtSoon();
+        reply({ t: 'toast', text: `Guardado en «${feed.name}» ✅` });
+      }).catch(e => { if (old) pendingExt.delete(old); refreshExtSoon(); reply({ t: 'toast', text: 'Google: ' + e.message, kind: 'warn' }); });
+      return;
+    }
+    case 'gcalDelete': {
+      const feed = (st.settings.icsFeeds || []).find(f => f.id === m.feedId);
+      if (!feed || !m.uid) return;
+      pendingExt.set(String(m.uid), { deleted: true, until: Date.now() + 15 * 60e3 });
+      refreshExtSoon();
+      gcal.remove(feed, String(m.uid)).then(() => { if (!m.quiet) reply({ t: 'toast', text: `Borrado de «${feed.name}» 🗑️` }); })
+        .catch(e => { pendingExt.delete(String(m.uid)); refreshExtSoon(); reply({ t: 'toast', text: 'Google: ' + e.message, kind: 'warn' }); });
+      return;
+    }
     case 'presenceScan': presence.scan(); return;
     case 'presenceAdd': {
       const mac = presence.normMac(m.mac);

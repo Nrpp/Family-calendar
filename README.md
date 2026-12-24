@@ -197,6 +197,15 @@ evento, y si quiere también los de los demás), y en *Cuándo avisar* se decide
 y a qué hora llega cada tipo. Al crear un evento eliges **¿De qué tipo es?** y con *＋ Personalizado* creas los tuyos.
 Los calendarios externos (ICS) también tienen tipo: por ejemplo, el calendario del cole como «Examen».
 
+### Guardar eventos en tus calendarios de Google
+
+Las direcciones ICS secretas solo dejan **leer**. Para que, al crear un evento, puedas elegir **«¿En qué calendario?»**
+(Familia o uno de tus calendarios ICS de Google, como «Trabajo de Mamá») y se cree de verdad en Google, dale permiso
+una vez en *Más → Ajustes → ✍️ Escribir en Google Calendar*: copias un pequeño script, lo pegas en
+script.google.com, lo implementas como *Aplicación web* (Ejecutar como: yo · Acceso: cualquier usuario) y pegas su
+dirección en la app. Gratis y sin tarjeta. Desde entonces también puedes cambiar y borrar los eventos de esos
+calendarios desde la app. El script solo atiende a tu Raspberry (lleva una clave secreta).
+
 ### Los eventos en el calendario del iPhone o de Google
 
 En *Más → Ajustes → 📤 En el calendario del móvil* eliges si quieres los eventos de todos o los de una persona y
@@ -268,6 +277,7 @@ server/usbphotos.js  carpeta de fotos del USB
 server/notify.js     avisos push (lluvia, eventos por tipo, avisos de casa)
 server/presence.js   ¿quién está en casa? por Bluetooth
 server/calexport.js  los eventos en formato .ics para suscribirse desde el móvil
+server/gcal/         escribir en Google Calendar (script de Apps Script y conexión)
 public/shared/       glass.js (motor Liquid Glass), core.js (sync, fechas, recurrencias), board.js (pizarra), ui.css
 public/display/      la pantalla de la Pi
 public/remote/       el mando del móvil

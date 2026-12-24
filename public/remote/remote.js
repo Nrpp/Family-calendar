@@ -501,6 +501,7 @@
             <div class="tag">¿De qué tipo son sus eventos?</div>${typeChips('evento', 'ftype')}
             <button class="btn glass press">＋ Añadir calendario</button></form>
           <button class="btn glass press" data-act="ics-refresh">🔄 Actualizar ahora</button></section>
+        ${gcalSection(st)}
         ${calSection(st)}
         ${demoSection()}
         <section class="sec glass"><header><h2>📶 WiFi de invitados</h2></header>
@@ -588,8 +589,22 @@
   }
   const memberChips = (name, selected = [], type = 'checkbox') => html`<div class="mchips">${(S().members || []).map(m => html`<label class="mchip" style="--c:${safeColor(m.color)}"><input type="${type}" name="${name}" value="${m.id}" ${selected.includes(m.id) ? 'checked' : ''}><span>${m.emoji} ${m.name}</span></label>`)}</div>`;
 
+  // Calendarios donde se puede guardar: la app («Familia») y los ICS de Google conectados
+  const writableFeeds = () => { const w = new Set(((S().settings.gcalStatus || {}).writable) || []); return (S().settings.icsFeeds || []).filter(f => w.has(f.id)); };
+  function calChips(sel) {
+    const st = S(), g = st.settings.gcalStatus || {}, w = writableFeeds();
+    const locked = (st.settings.icsFeeds || []).filter(f => (g.googleFeeds || []).includes(f.id) && !w.some(x => x.id === f.id));
+    if (!w.length && !locked.length) return '';
+    return html`<div class="tag">📒 ¿En qué calendario?</div><div class="mchips cal-chips">
+      <label class="mchip"><input type="radio" name="calfeed" value="" ${sel ? '' : 'checked'}><span>🏠 Familia</span></label>
+      ${w.map(f => html`<label class="mchip"><input type="radio" name="calfeed" value="${f.id}" ${sel === f.id ? 'checked' : ''}><span>🟦 ${f.name}</span></label>`)}
+      ${locked.map(f => html`<span class="mchip locked" data-sub="mas|ajustes"><span>🔒 ${f.name}</span></span>`)}</div>
+      ${locked.length && !g.connected ? html`<small class="muted">Para guardar en tus calendarios de Google, conéctalos en <b>Ajustes → Escribir en Google Calendar</b>.</small>` : ''}`;
+  }
+
   function eventSheet(ev, preset) {
     const isNew = !ev;
+    const extFeed = ev && ev.feedId ? ev.feedId : '';
     const now = new Date(); now.setMinutes(0); now.setHours(now.getHours() + 1);
     if (!ev && preset === 'cumple') ev = { title: '', type: 'cumple', start: ymd(now), end: ymd(now), allDay: true, memberIds: [], repeat: { freq: 'yearly', interval: 1 }, reminderMin: -1, emoji: '' };
     ev = ev || { title: '', start: FC.localStr(now), end: FC.localStr(new Date(+now + 3600e3)), allDay: false, memberIds: [me], location: '', notes: '', repeat: { freq: 'none' }, reminderMin: 10, emoji: '' };
@@ -597,6 +612,7 @@
     const r = ev.repeat || { freq: 'none' };
     sheet(html`<h2>${isNew ? 'Nuevo evento' : 'Editar evento'}</h2><form class="col">
       <div class="row"><input name="emoji" type="text" value="${ev.emoji || ''}" placeholder="🙂" maxlength="4" style="width:4rem;text-align:center"><input name="title" type="text" value="${ev.title}" placeholder="Título" required></div>
+      ${calChips(extFeed)}
       <div class="tag">¿De qué tipo es?</div>${typeChips(ev.type || 'evento')}
       <div class="bday-box ${ev.type === 'cumple' ? '' : 'hidden'}"><div class="bday-hint">🎂 Se repite cada año y es de todo el día. Pon el año en que nació para ver los años que cumple.</div>
         <label class="field">Año de nacimiento (opcional)<input name="birthYear" type="number" inputmode="numeric" min="1900" max="${new Date().getFullYear()}" value="${ev.birthYear || ''}" placeholder="Ej: 1958"></label></div>
@@ -611,7 +627,7 @@
       <label class="field repeat-until ${r.freq === 'none' ? 'hidden' : ''}">Repetir hasta (opcional)<input name="until" type="date" value="${r.until || ''}"></label>
       <textarea name="notes" placeholder="Notas">${ev.notes || ''}</textarea>
       <button class="btn glass press primary block">${isNew ? 'Crear evento' : 'Guardar'}</button>
-      ${isNew ? '' : html`<a class="btn glass press block" data-addcal="${ev.id}" href="#">📲 Añadir a mi calendario</a>`}
+      ${isNew || extFeed ? '' : html`<a class="btn glass press block" data-addcal="${ev.id}" href="#">📲 Añadir a mi calendario</a>`}
       ${isNew ? '' : html`<button type="button" class="btn glass press danger block" data-delev="1">Eliminar</button>`}
       <button type="button" class="btn glass press block" data-close>Cancelar</button></form>`,
     fd => {
@@ -635,6 +651,17 @@
       if (isBday && !/^cumple/i.test(title)) title = 'Cumple de ' + title;
       const by = +fd.get('birthYear');
       const item = { title, emoji: fd.get('emoji').trim(), type: fd.get('type') || 'evento', birthYear: isBday && by > 1900 && by <= new Date().getFullYear() ? by : null, start, end, allDay: allDay || isBday, memberIds: fd.getAll('m'), location: fd.get('location').trim(), notes: fd.get('notes').trim(), repeat, reminderMin: +fd.get('reminder'), by: me };
+      const target = fd.get('calfeed') || '';
+      if (target || extFeed) {
+        // Calendario de Google: se guarda allí (y si cambia de calendario, se quita del anterior)
+        const evOut = Object.assign({}, item, { repeat });
+        if (target) FC.act('gcalSave', { feedId: target, ev: evOut, uid: extFeed === target ? ev.uid : '' });
+        else FC.add('events', item);
+        if (extFeed && extFeed !== target) FC.act('gcalDelete', { feedId: extFeed, uid: ev.uid, quiet: true });
+        if (!isNew && !extFeed && target) FC.remove('events', ev.id);
+        toast(target ? 'Guardando en Google Calendar…' : 'Evento guardado');
+        return;
+      }
       if (isNew) FC.add('events', item); else FC.update('events', ev.id, Object.assign(item, { repeat: null })) && FC.update('events', ev.id, { repeat });
       toast(isBday ? (isNew ? 'Cumpleaños guardado 🎂' : 'Cumpleaños guardado') : isNew ? 'Evento creado 📅' : 'Evento guardado');
     },
@@ -663,7 +690,11 @@
         location.href = `${location.origin}/cal/${cal.token}/e/${ev.id}.ics`;
       };
       const del = $('[data-delev]', host);
-      if (del) del.onclick = () => { if (confirm('¿Eliminar este evento?')) { FC.remove('events', ev.id); close(); } };
+      if (del) del.onclick = () => {
+        if (!confirm(extFeed ? `¿Borrar este evento de «${ev.external}» (también en Google Calendar)?` : '¿Eliminar este evento?')) return;
+        if (extFeed) FC.act('gcalDelete', { feedId: extFeed, uid: ev.uid }); else FC.remove('events', ev.id);
+        close();
+      };
     });
   }
 
@@ -696,6 +727,34 @@
           <p class="muted">Es una dirección secreta: quien la tenga puede ver los eventos. Si se ha compartido sin querer, cámbiala (habrá que volver a suscribirse).</p>
           <button class="btn sm glass press" data-act="cal-rotate">🔁 Cambiar la dirección secreta</button></details>`}
     </section>`;
+  }
+
+  // ---------------------------------------------------------------- escribir en Google Calendar
+  const gc = { busy: false, err: '' };
+  function gcalSection(st) {
+    const feeds = st.settings.icsFeeds || [], g = st.settings.gcalStatus || {};
+    const google = feeds.filter(f => (g.googleFeeds || []).includes(f.id));
+    if (!google.length && !g.connected) return '';
+    const w = new Set(g.writable || []);
+    if (g.connected) return html`<section class="sec glass"><header><h2>✍️ Escribir en Google Calendar</h2><span class="chip">✅ Conectado</span></header>
+      <p class="muted" style="margin:0">Al crear un evento, elige en <b>«¿En qué calendario?»</b> dónde guardarlo. También puedes cambiar y borrar sus eventos desde aquí.</p>
+      ${google.map(f => html`<div class="item"><span class="dev-ic">${w.has(f.id) ? '🟦' : '⚠️'}</span><span class="grow"><span class="t">${f.name}</span><br><small>${w.has(f.id) ? 'Se puede guardar aquí' : 'No está en la cuenta de Google conectada (¿es de otra persona?)'}</small></span></div>`)}
+      <div class="row"><button class="btn glass press grow" data-act="gcal-refresh">🔄 Comprobar</button><button class="btn glass press" data-act="gcal-off">Desconectar</button></div>
+      <small class="muted">Cada persona con su propia cuenta de Google puede conectar la suya repitiendo los pasos con su script.</small></section>`;
+    return html`<section class="sec glass gsetup"><header><h2>✍️ Escribir en Google Calendar</h2></header>
+      <p class="muted" style="margin:0">Las direcciones ICS solo dejan <b>leer</b>. Para crear eventos en ${google.map(f => '«' + f.name + '»').join(', ')} dale permiso una vez a la app (gratis, unos 5 minutos, <b>mejor desde un ordenador</b>):</p>
+      <ol class="steps gsteps">
+        <li><button class="btn sm glass press" data-act="gcal-script">📋 Copiar el script</button></li>
+        <li>Abre <a href="https://script.google.com/create" target="_blank" rel="noopener"><b>script.google.com/create</b></a> con tu cuenta de Google, borra lo que haya y <b>pega</b> el script. Pulsa 💾 Guardar.</li>
+        <li>Arriba a la derecha: <b>Implementar → Nueva implementación</b>. En el engranaje ⚙️ elige <b>Aplicación web</b>.</li>
+        <li><b>Ejecutar como:</b> «Yo» · <b>Quién tiene acceso:</b> «Cualquier usuario». Pulsa <b>Implementar</b>.</li>
+        <li>Google pedirá permiso: <b>Autorizar acceso</b> → tu cuenta → «Configuración avanzada» → «Ir a… (no seguro)» → <b>Permitir</b>. (Sale ese aviso porque el script es tuyo y no lo ha revisado Google.)</li>
+        <li>Copia la <b>URL de la aplicación web</b> (acaba en <code>/exec</code>) y pégala aquí:</li>
+      </ol>
+      <form class="col" data-form="gcal"><input name="url" type="url" placeholder="https://script.google.com/macros/s/…/exec" required autocomplete="off">
+        <button class="btn glass press primary block" ${gc.busy ? 'disabled' : ''}>${gc.busy ? 'Conectando…' : '🔗 Conectar'}</button></form>
+      ${gc.err ? html`<div class="pwarn">⚠️ ${gc.err}</div>` : ''}
+      <small class="muted">El script solo hace lo que pide tu Raspberry (tiene una clave secreta) y puedes borrarlo cuando quieras en script.google.com.</small></section>`;
   }
 
   // ---------------------------------------------------------------- datos de ejemplo
@@ -866,6 +925,11 @@
     } else if (kind === 'capsule') {
       if (fd.get('openDate') <= ymd(new Date())) return toast('Elige una fecha futura 🔮');
       FC.add('capsules', { message: fd.get('message').trim(), openDate: fd.get('openDate'), author: me }); f.reset(); toast('Cápsula sellada hasta el ' + fd.get('openDate') + ' 🔒');
+    } else if (kind === 'gcal') {
+      gc.busy = true; gc.err = ''; render();
+      postJ('/api/gcal/connect', { url: fd.get('url').trim() }).then(r => { FC.play('success'); toast(`¡Conectado! ${r.calendars.length} calendarios de Google 🟦`); })
+        .catch(async e => { gc.err = e.message; }).finally(() => { gc.busy = false; render(); });
+      return;
     } else if (kind === 'pwmanual') {
       const mac = fd.get('mac').trim().toUpperCase().replace(/-/g, ':');
       if (!/^([0-9A-F]{2}:){5}[0-9A-F]{2}$/.test(mac)) return toast('Escríbela así: A4:C3:F0:12:34:56', 'warn');
@@ -1020,7 +1084,10 @@
 
   function api(url, opts = {}) {
     opts.headers = Object.assign({ Authorization: 'Bearer ' + FC.token }, opts.headers || {});
-    return fetch(url, opts).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); });
+    return fetch(url, opts).then(async r => {
+      if (!r.ok) { let m = String(r.status); try { const j = await r.json(); if (j && j.error) m = j.error; } catch (e) {} throw new Error(m); }
+      return r.json();
+    });
   }
 
   document.addEventListener('change', async e => {
@@ -1084,7 +1151,13 @@
     else if (d.timer) { FC.act('timerAdd', { seconds: +d.timer * 60, label: `${d.timer} min`, by: me }); toast(`Temporizador de ${d.timer} min ⏲️`); }
     else if (d.mood) { FC.act('mood', { memberId: me, mood: d.mood }); FC.play('pop'); }
     else if (d.del) { const [col, id] = d.del.split('|'); FC.remove(col, id); }
-    else if (d.edit) { const ev = (st.events || []).find(x => x.id === d.edit); if (ev) eventSheet(ev); else toast(String(d.edit).startsWith('bday-') ? 'Es el cumple de alguien de la familia: se cambia en Ajustes → Familia' : 'Este evento viene de un calendario externo o es automático'); }
+    else if (d.edit) {
+      const ev = (st.events || []).find(x => x.id === d.edit);
+      const ext = !ev && (st.extEvents || []).find(x => x.id === d.edit);
+      if (ev) eventSheet(ev);
+      else if (ext && ext.uid && !ext.override && writableFeeds().some(f => f.id === ext.feedId)) eventSheet(Object.assign({}, ext, { title: ext.title, emoji: '' }));
+      else if (ext && ext.override) toast('Es un cambio de un evento que se repite: edítalo en Google Calendar');
+      else toast(String(d.edit).startsWith('bday-') ? 'Es el cumple de alguien de la familia: se cambia en Ajustes → Familia' : 'Este evento viene de un calendario externo o es automático'); }
     else if (d.pin) { const n = st.notes.find(x => x.id === d.pin); if (n) FC.update('notes', n.id, { pinned: !n.pinned }); }
     else if (d.react) FC.act('react', { id: d.react, emoji: '❤️' });
     else if (d.sub) { const [k, v] = d.sub.split('|'); sub[k] = v; $('#page').scrollTop = 0; render(); }
@@ -1169,6 +1242,9 @@
       fd => { FC.merge('statuses', { [me]: { status: fd.get('status'), text: fd.get('text').trim(), ts: Date.now() } }); }),
     'sec-refresh': () => loadSecurity(),
     'push-on': () => pushOn(),
+    'gcal-script': () => postJ('/api/gcal/script').then(r => (navigator.clipboard ? navigator.clipboard.writeText(r.script) : Promise.reject()).then(() => toast('Script copiado 📋 Ahora pégalo en script.google.com'), () => { const w = window.open('', '_blank'); if (w) { w.document.body.innerText = r.script; } else prompt('Copia el script:', r.script); })).catch(() => toast('No se pudo', 'warn')),
+    'gcal-refresh': () => postJ('/api/gcal/refresh').then(() => toast('Comprobado ✅')).catch(() => toast('No se pudo', 'warn')),
+    'gcal-off': () => { if (confirm('La app dejará de poder guardar en Google Calendar (seguirá leyéndolo). ¿Desconectar?')) postJ('/api/gcal/disconnect').then(() => toast('Desconectado')); },
     'cal-rotate': () => { if (confirm('Los calendarios suscritos dejarán de actualizarse hasta que os volváis a suscribir. ¿Cambiarla?')) loadCal(true).then(() => toast('Dirección nueva lista 🔁')); },
     'demo-remove': () => {
       const items = (demo.data && demo.data.items) || {}, n = Object.values(items).reduce((a, l) => a + l.length, 0);

@@ -68,6 +68,9 @@ function parseICS(text, feed) {
           repeat: cur.repeat || { freq: 'none' },
           exdates: cur.exdates,
           external: feed.name || 'ICS',
+          feedId: feed.id || '',
+          uid: cur.uid || '',
+          override: !!cur.recurrenceId,
           readonly: true
         });
       }
