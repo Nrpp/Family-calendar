@@ -288,6 +288,7 @@ async function handleApi(req, res, url) {
   // La página de la tele: solo en casa y con su clave (la tele no tiene PIN ni móvil emparejado)
   if (p === '/api/tv/state') {
     if (viaProxy(req) || url.searchParams.get('k') !== tv.key()) return send(res, 404, { error: 'No encontrado' });
+    tv.markSeen(String(url.searchParams.get('a') || '').slice(0, 40)); // la página está abierta en la tele
     const cur = tv.current(), a = cur && (announcements.find(x => x.id === cur.a.id) || cur.a);
     const ms = (S().members || []).map(m => ({ id: m.id, name: m.name, emoji: m.emoji, color: m.color, photo: m.photo || '' }));
     return send(res, 200, { a: a || null, until: cur ? cur.until : 0, family: FC_familyTitle(), members: ms, serverTime: Date.now() });

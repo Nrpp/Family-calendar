@@ -65,7 +65,7 @@
 
   function poll() {
     var x = new XMLHttpRequest();
-    x.open('GET', '/api/tv/state?k=' + encodeURIComponent(KEY) + '&_=' + Date.now());
+    x.open('GET', '/api/tv/state?k=' + encodeURIComponent(KEY) + '&a=' + encodeURIComponent(q.a || '') + '&_=' + Date.now());
     x.timeout = 5000;
     x.onload = function () { try { var s = JSON.parse(x.responseText); offset = s.serverTime - Date.now(); render(s); } catch (e) {} setTimeout(poll, 1500); };
     x.onerror = x.ontimeout = function () { setTimeout(poll, 4000); };

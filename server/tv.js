@@ -73,7 +73,28 @@ function createTv({ store, port, log = () => {} }) {
     });
   }
   const keyMsg = k => ({ method: 'ms.remote.control', params: { Cmd: 'Click', DataOfCmd: k, Option: 'false', TypeOfRemote: 'SendRemoteKey' } });
-  const launchMsg = url => ({ method: 'ms.channel.emit', params: { event: 'ed.apps.launch', to: 'host', data: { appId: 'org.tizen.browser', action_type: 'NATIVE_LAUNCH', metaTag: url } } });
+  // Formas de abrir el navegador con una dirección: cambia según el año de la tele.
+  // Se prueban por orden y se recuerda la que funciona (la página de la tele avisa al cargar).
+  const LAUNCHERS = [
+    { id: 'tizen', appId: 'org.tizen.browser', type: 'NATIVE_LAUNCH' },        // 2016-2018
+    { id: 'internet', appId: '3201907018807', type: 'DEEP_LINK' },             // 2019 en adelante (app «Internet»)
+    { id: 'internet-n', appId: '3201907018807', type: 'NATIVE_LAUNCH' },
+    { id: 'tizen-dl', appId: 'org.tizen.browser', type: 'DEEP_LINK' }
+  ];
+  const launchMsg = (url, L) => ({ method: 'ms.channel.emit', params: { event: 'ed.apps.launch', to: 'host', data: { appId: L.appId, action_type: L.type, metaTag: url } } });
+  let seenAt = 0, seenFor = '';
+  const markSeen = aId => { seenAt = Date.now(); if (aId) seenFor = aId; };
+  async function openPage(ip, url, aId) {
+    const c = cfg() || {};
+    const order = LAUNCHERS.slice().sort((a, b) => (b.id === c.launcher) - (a.id === c.launcher));
+    for (const L of order) {
+      const t0 = Date.now();
+      const r = await remote(ip, [launchMsg(url, L)]);
+      if (!r.ok) return r;
+      for (let i = 0; i < 24; i++) { await new Promise(res => setTimeout(res, 500)); if (seenFor === aId && seenAt >= t0) { if (c.launcher !== L.id) { c.launcher = L.id; store.save(); onChange(true); } return { ok: true }; } }
+    }
+    return { ok: false, why: 'La tele se enciende pero no abre la página del aviso. Comprueba que el navegador «Internet» esté instalado en la tele.' };
+  }
 
   function wol(mac) {
     if (!MAC_RE.test(String(mac || '').toUpperCase())) return Promise.resolve(false);
@@ -156,7 +177,8 @@ function createTv({ store, port, log = () => {} }) {
     if (!ok) { live.error = 'No he podido encender la tele. Activa «Encender con el móvil» en sus ajustes de red.'; live.busy = ''; live.current = null; return onChange(); }
     if (my !== job) return;
     await new Promise(r => setTimeout(r, was === 'on' ? 0 : 2500)); // que termine de arrancar
-    const r = await remote(c.ip, [launchMsg(pageUrl() + '&a=' + encodeURIComponent(a.id))]);
+    // Si la página ya está abierta en la tele, enseña el aviso sola
+    const r = Date.now() - seenAt < 5000 ? { ok: true } : await openPage(c.ip, pageUrl() + '&a=' + encodeURIComponent(a.id), a.id);
     if (!r.ok) { live.error = r.why; live.busy = ''; onChange(); }
     else { live.error = ''; live.power = 'on'; onChange(); }
     const ms = (c.showSec || 60) * 1000;
@@ -176,7 +198,7 @@ function createTv({ store, port, log = () => {} }) {
   setTimeout(refresh, 5000); const iv = setInterval(refresh, 60e3); if (iv.unref) iv.unref();
 
   return {
-    snapshot, scan, pair, forget, show, dismiss, key, pageUrl,
+    snapshot, scan, pair, forget, show, dismiss, key, pageUrl, markSeen,
     current: () => live.current,
     test: () => show({ id: 'test-' + Date.now(), emoji: '📺', text: '¡Hola desde el calendario!', from: '', ts: Date.now(), answers: {}, tv: true }, { force: true }),
     on: async () => { live.busy = 'on'; onChange(); const ok = await turnOn(); live.busy = ''; live.power = ok ? 'on' : live.power; if (!ok) live.error = 'No he podido encenderla. Activa «Encender con el móvil» en sus ajustes de red.'; onChange(); },
