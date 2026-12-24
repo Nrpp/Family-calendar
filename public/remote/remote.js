@@ -277,7 +277,7 @@
         <div class="tag">Mi estado</div>
         <div class="mchips">${FC.STATUSES.filter(s => !s.hidden).map(s => html`<label class="mchip" style="--c:${s.color}"><input type="radio" name="mystatus" value="${s.id}" ${myStatus.status === s.id ? 'checked' : ''} data-status="${s.id}"><span>${s.emoji} ${s.label}</span></label>`)}<label class="mchip" style="--c:#adb5bd"><input type="radio" name="mystatus" value="" ${!myStatus.status ? 'checked' : ''} data-status="none"><span>➖ Nada</span></label></div>
         <small class="muted">Toca otra vez tu estado para quitarlo.</small>
-        <div class="tag">¿Cómo me siento hoy?</div>
+        <div class="tag">¿Cómo me siento hoy?${myMood ? html` <small class="muted" style="text-transform:none;letter-spacing:0">· toca otra vez para quitarlo</small>` : ''}</div>
         <div class="emojis">${FC.MOODS.map(e => html`<button class="${myMood === e ? 'on' : ''}" data-mood="${e}">${e}</button>`)}</div>
       </section>
       <section class="sec glass"><header><h2>🎡 Ruleta</h2></header><p class="muted" style="margin:0">¿Quién friega? ¿Qué peli vemos? Que decida la suerte en la pantalla.</p>
@@ -1464,7 +1464,12 @@
     else if (d.sttext) setMyText(d.sttext);
     else if (d.snd) { FC.act('soundTest', { name: d.snd }); toast('▶️ Sonando en la pantalla'); }
     else if (d.spkpair) { const [mac, ...n] = d.spkpair.split('|'); spw.waiting = true; FC.act('speakerPair', { mac, name: n.join('|') }); }
-    else if (d.mood) { FC.act('mood', { memberId: me, mood: d.mood }); FC.play('pop'); }
+    else if (d.mood) {
+      const cur = ((S().moods || {})[ymd(new Date())] || {})[me];
+      const off = cur === d.mood; // tocar la que ya tienes la quita
+      FC.act('mood', { memberId: me, mood: off ? '' : d.mood }); FC.play('pop');
+      if (off) toast('Ánimo quitado');
+    }
     else if (d.del) { const [col, id] = d.del.split('|'); FC.remove(col, id); }
     else if (d.edit) {
       const ev = (st.events || []).find(x => x.id === d.edit);

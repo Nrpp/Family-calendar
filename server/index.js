@@ -820,7 +820,8 @@ function handleAct(ws, m) {
     case 'mood': {
       const d = store.today();
       st.moods[d] = st.moods[d] || {};
-      st.moods[d][m.memberId] = String(m.mood || '').slice(0, 8);
+      const mood = String(m.mood || '').slice(0, 8);
+      if (mood) st.moods[d][m.memberId] = mood; else delete st.moods[d][m.memberId]; // vacío = quitar
       // Solo guardamos 60 días de historial de ánimo
       const keys = Object.keys(st.moods).sort();
       while (keys.length > 60) delete st.moods[keys.shift()];
