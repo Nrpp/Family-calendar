@@ -6,7 +6,8 @@
   const S = () => FC.state;
   const safeColor = c => /^#[0-9a-f]{3,8}$/i.test(c || '') ? c : '#7ee0ff';
   const mem = id => FC.member(id);
-  const avatar = (m, cls = '') => m ? html`<span class="avatar ${cls}" style="--c:${safeColor(m.color)}">${m.emoji || m.name[0]}</span>` : '';
+  const okPhoto = p => typeof p === 'string' && p.length < 200000 && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(p);
+  const avatar = (m, cls = '') => m ? html`<span class="avatar ${cls} ${okPhoto(m.photo) ? 'ph' : ''}" style="--c:${safeColor(m.color)}">${okPhoto(m.photo) ? html`<img src="${m.photo}" alt="">` : m.emoji || m.name[0]}</span>` : '';
   const evColor = ev => safeColor(ev.color || (mem((ev.memberIds || [])[0]) || {}).color || (ev.external ? '#c9a7ff' : '#7ee0ff'));
   let me = localStorage.getItem('fc_me') || '';
   const meM = () => mem(me);
@@ -856,6 +857,55 @@
     });
   }
 
+  // ---------------------------------------------------------------- foto de perfil: elegir, encuadrar y guardar pequeña
+  function pickPhoto(id, after) {
+    const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*';
+    inp.onchange = () => {
+      const f = inp.files && inp.files[0]; if (!f) return;
+      const url = URL.createObjectURL(f), img = new Image();
+      img.onload = () => cropSheet(img, id, () => { URL.revokeObjectURL(url); if (after) { setTimeout(after, 150); setTimeout(after, 700); } });
+      img.onerror = () => { URL.revokeObjectURL(url); toast('No se pudo abrir esa imagen 😕', 'bad'); };
+      img.src = url;
+    };
+    inp.click();
+  }
+  function cropSheet(img, id, done) {
+    const m = mem(id); if (!m) return;
+    const N = 600, w = img.naturalWidth, h = img.naturalHeight, base = Math.max(N / w, N / h);
+    let z = 1, ox = 0, oy = 0;
+    sheet(html`<h2>Encuadra tu foto</h2><p class="muted" style="margin:0">Arrastra para moverla y usa el deslizador (o pellizca) para acercar.</p>
+      <div class="crop" style="--c:${safeColor(m.color)}"><canvas width="${N}" height="${N}"></canvas></div>
+      <label class="field">🔍 Zoom<input type="range" min="1" max="5" step="0.01" value="1" data-zoom></label>
+      <button type="button" class="btn glass press primary block" data-crop="save">✅ Guardar foto</button>
+      <button type="button" class="btn glass press block" data-close>Cancelar</button>`, null, (host, close) => {
+      const cv = $('canvas', host), ctx = cv.getContext('2d'), zr = $('[data-zoom]', host);
+      const clamp = () => { const s = base * z, mx = Math.max(0, (w * s - N) / 2), my = Math.max(0, (h * s - N) / 2); ox = Math.max(-mx, Math.min(mx, ox)); oy = Math.max(-my, Math.min(my, oy)); };
+      const draw = () => { clamp(); const s = base * z; ctx.fillStyle = '#000'; ctx.fillRect(0, 0, N, N); ctx.imageSmoothingQuality = 'high'; ctx.drawImage(img, N / 2 - w * s / 2 + ox, N / 2 - h * s / 2 + oy, w * s, h * s); };
+      draw();
+      const pts = new Map(); let pinch = 0, pz = 1;
+      cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]); if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch = Math.hypot(a[0] - b[0], a[1] - b[1]); pz = z; } });
+      cv.addEventListener('pointermove', e => {
+        const p = pts.get(e.pointerId); if (!p) return;
+        const k = N / cv.clientWidth;
+        if (pts.size === 1) { ox += (e.clientX - p[0]) * k; oy += (e.clientY - p[1]) * k; }
+        pts.set(e.pointerId, [e.clientX, e.clientY]);
+        if (pts.size === 2 && pinch) { const [a, b] = [...pts.values()]; z = Math.max(1, Math.min(5, pz * Math.hypot(a[0] - b[0], a[1] - b[1]) / pinch)); zr.value = z; }
+        draw();
+      });
+      const up = e => { pts.delete(e.pointerId); if (pts.size < 2) pinch = 0; };
+      cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+      cv.addEventListener('wheel', e => { e.preventDefault(); z = Math.max(1, Math.min(5, z * (e.deltaY < 0 ? 1.08 : 1 / 1.08))); zr.value = z; draw(); }, { passive: false });
+      zr.oninput = () => { z = +zr.value; draw(); };
+      $('[data-crop]', host).onclick = () => {
+        const out = document.createElement('canvas'); out.width = out.height = 192;
+        const o = out.getContext('2d'); o.imageSmoothingQuality = 'high'; o.drawImage(cv, 0, 0, 192, 192);
+        const photo = out.toDataURL('image/jpeg', 0.85);
+        FC.update('members', id, { photo }); FC.play('success'); toast('¡Foto puesta! 📸');
+        close(); done && done();
+      };
+    });
+  }
+
   // ---------------------------------------------------------------- mi perfil (botón del avatar)
   const firstLetter = m => (m.name || '').normalize('NFD').replace(/[^A-Za-z]/g, '').charAt(0).toUpperCase();
   function profileSheet() {
@@ -867,7 +917,8 @@
       const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
       const owner = L => (st.members || []).find(x => x.id !== cur.id && ((x.initial || firstLetter(x)).toUpperCase() === L));
       $('.prof-body', host).innerHTML = html`
-        <div class="prof-head">${avatar(cur, 'lg')}<div><h2 style="margin:0">${cur.name}</h2><small class="muted">Este móvil es de ${cur.name}</small></div></div>
+        <div class="prof-head"><button type="button" class="prof-av press" data-prof="photo" title="Cambiar la foto">${avatar(cur, 'lg')}<span class="prof-cam">📷</span></button><div class="grow"><h2 style="margin:0">${cur.name}</h2><small class="muted">Este móvil es de ${cur.name}</small>
+          <div class="row" style="margin-top:.4rem;gap:.4rem"><button type="button" class="btn sm glass press" data-prof="photo">📷 ${okPhoto(cur.photo) ? 'Cambiar foto' : 'Poner foto'}</button>${okPhoto(cur.photo) ? html`<button type="button" class="btn sm glass press" data-prof="nophoto">Quitar</button>` : ''}</div></div></div>
         <div class="tag">🔤 Mi inicial en los calendarios</div>
         <div class="ini-now ${mine ? '' : 'bad'}"><b>${mine || own}</b><span>${mine ? html`Un evento «<b>${mine}-Dentista</b>» será tuyo y se verá como «Dentista»` : html`La «${own}» la comparte ${(owner(own) || {}).name || 'otra persona'}: elige otra para que funcione`}</span></div>
         <div class="ini-grid">${letters.map(L => { const o = owner(L), on = L === own; return html`<button type="button" class="ini ${on ? 'on' : ''} ${o ? 'taken' : ''}" data-ini="${L}" title="${o ? 'La usa ' + o.name : ''}">${L}${o ? html`<i>${o.emoji}</i>` : ''}</button>`; })}</div>
@@ -881,6 +932,8 @@
       host.addEventListener('click', e => {
         const b = e.target.closest('[data-ini],[data-prof]'); if (!b) return;
         if (b.dataset.prof === 'edit') { close(); memberSheet(mem(m.id)); return; }
+        if (b.dataset.prof === 'photo') { pickPhoto(m.id, () => draw(host)); return; }
+        if (b.dataset.prof === 'nophoto') { FC.update('members', m.id, { photo: '' }); toast('Foto quitada'); setTimeout(() => draw(host), 120); return; }
         if (b.dataset.prof === 'switch') { close(); me = ''; localStorage.removeItem('fc_me'); render(); return; }
         const L = b.dataset.ini;
         if (L && b.classList.contains('taken') && !confirm(`La «${L}» ya la usa ${b.title.replace('La usa ', '')}. Si la eliges, esa letra no asignará a nadie hasta que uno de los dos cambie. ¿Seguir?`)) return;
@@ -908,7 +961,8 @@
     const EMO = ['🙂', '😎', '🌸', '🚀', '🦖', '🦄', '🐱', '🐶', '⚽', '🎸', '🌈', '👑', '🦊', '🐼', '🍓', '⭐', '👵', '👴', '🧒', '👶'];
     sheet(html`<h2>${isNew ? 'Nueva persona' : 'Editar ' + m.name}</h2><form class="col">
       <input name="name" type="text" value="${m.name}" placeholder="Nombre" required maxlength="20">
-      <div class="tag">Emoji</div><div class="emojis">${EMO.map(e => html`<button type="button" class="${m.emoji === e ? 'on' : ''}" data-emo="${e}">${e}</button>`)}</div><input name="emoji" type="text" value="${m.emoji}" maxlength="4">
+      ${isNew ? '' : html`<div class="row" style="gap:.6rem;align-items:center">${avatar(m, 'lg')}<button type="button" class="btn sm glass press" data-mphoto="1">📷 ${okPhoto(m.photo) ? 'Cambiar foto' : 'Poner foto de perfil'}</button>${okPhoto(m.photo) ? html`<button type="button" class="btn sm glass press" data-mnophoto="1">Quitar</button>` : ''}</div>`}
+      <div class="tag">Emoji${isNew ? '' : ' (se ve si no hay foto)'}</div><div class="emojis">${EMO.map(e => html`<button type="button" class="${m.emoji === e ? 'on' : ''}" data-emo="${e}">${e}</button>`)}</div><input name="emoji" type="text" value="${m.emoji}" maxlength="4">
       <label class="field">Color<input name="color" type="color" value="${m.color}" style="height:3rem;padding:.3rem"></label>
       <label class="field">Cumpleaños (fecha de nacimiento)<input name="birthday" type="date" value="${m.birthday || ''}"></label>
       <label class="field">Inicial en los calendarios<input name="initial" type="text" value="${m.initial || ''}" placeholder="${(m.name || '?').charAt(0).toUpperCase()} (la primera letra del nombre)" maxlength="1" autocapitalize="characters" style="text-transform:uppercase"></label>
@@ -927,6 +981,8 @@
     },
     (host, close) => {
       host.addEventListener('click', e => { const b = e.target.closest('[data-emo]'); if (b) { $('[name=emoji]', host).value = b.dataset.emo; $$('[data-emo]', host).forEach(x => x.classList.toggle('on', x === b)); } });
+      const ph = $('[data-mphoto]', host); if (ph) ph.onclick = () => { close(); pickPhoto(m.id); };
+      const nph = $('[data-mnophoto]', host); if (nph) nph.onclick = () => { FC.update('members', m.id, { photo: '' }); toast('Foto quitada'); close(); };
       const d = $('[data-delm]', host);
       if (d) d.onclick = () => { if (confirm(`¿Eliminar a ${m.name}?`)) { FC.remove('members', m.id); close(); } };
     });

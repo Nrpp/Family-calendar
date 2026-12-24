@@ -198,6 +198,12 @@ evento, y si quiere también los de los demás), y en *Cuándo avisar* se decide
 y a qué hora llega cada tipo. Al crear un evento eliges **¿De qué tipo es?** y con *＋ Personalizado* creas los tuyos.
 Los calendarios externos (ICS) también tienen tipo: por ejemplo, el calendario del cole como «Examen».
 
+### Fotos de perfil
+
+Toca tu avatar (arriba a la derecha del mando) → **📷 Poner foto**: eliges una foto del móvil, la encuadras
+(arrastrar y zoom) y se guarda pequeñita. Sale en la pantalla, en los eventos y en todos los móviles.
+También desde *Ajustes → Familia → (la persona)*.
+
 ### «A-Dentista»: la inicial asigna la persona
 
 Si un evento (de la app o de un calendario ICS) empieza por la inicial de alguien y un guion, como «A-Dentista»,

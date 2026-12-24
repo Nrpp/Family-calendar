@@ -286,3 +286,6 @@ html.light .dot { box-shadow: none; }
 html.light .scrim { background: rgba(30, 40, 75, .22); }
 html.light ::-webkit-scrollbar-thumb { background: rgba(22, 32, 58, .2); }
 html.light .sw[data-bcolor="#ffffff"] { background: #1e2440 !important; }
+.avatar { overflow: hidden; }
+.avatar.ph { background: var(--c, #888); padding: 2px; }
+.avatar.ph img { width: 100%; height: 100%; object-fit: cover; border-radius: 50%; display: block; }

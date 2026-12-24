@@ -271,3 +271,8 @@ a.btn { text-decoration: none; text-align: center; color: inherit; }
 .ini.on { background: var(--accent, #0a84ff); color: #fff; box-shadow: 0 4px 12px rgba(10,132,255,.35); }
 .ini.taken { opacity: .45; text-decoration: line-through; }
 .ini i { position: absolute; right: -.2rem; top: -.3rem; font-style: normal; font-size: .7rem; text-decoration: none; }
+.prof-av { position: relative; border: 0; background: none; padding: 0; cursor: pointer; font: inherit; color: inherit; }
+.prof-cam { position: absolute; right: -.15rem; bottom: -.15rem; width: 1.8rem; height: 1.8rem; display: grid; place-items: center; border-radius: 50%; font-size: .9rem; background: rgba(255,255,255,.9); box-shadow: 0 2px 8px rgba(0,0,0,.25); }
+.crop { position: relative; width: min(78vw, 20rem); aspect-ratio: 1; margin: .4rem auto; border-radius: 1.2rem; overflow: hidden; touch-action: none; background: #000; }
+.crop canvas { width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; }
+.crop::after { content: ''; position: absolute; inset: 0; pointer-events: none; border-radius: 50%; box-shadow: 0 0 0 100vmax rgba(0,0,0,.5), inset 0 0 0 3px var(--c, #fff); }

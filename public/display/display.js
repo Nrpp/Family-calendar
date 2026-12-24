@@ -21,7 +21,8 @@
   const S = () => FC.state;
   const safeColor = c => /^#[0-9a-f]{3,8}$/i.test(c || '') ? c : '#7ee0ff';
   const mem = id => FC.member(id);
-  const avatar = (m, cls = '') => m ? html`<span class="avatar ${cls}" style="--c:${safeColor(m.color)}" title="${m.name}">${m.emoji || m.name[0]}</span>` : '';
+  const okPhoto = p => typeof p === 'string' && p.length < 200000 && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(p);
+  const avatar = (m, cls = '') => m ? html`<span class="avatar ${cls} ${okPhoto(m.photo) ? 'ph' : ''}" style="--c:${safeColor(m.color)}" title="${m.name}">${okPhoto(m.photo) ? html`<img src="${m.photo}" alt="">` : m.emoji || m.name[0]}</span>` : '';
   const evColor = ev => safeColor(ev.color || (mem((ev.memberIds || [])[0]) || {}).color || (ev.external ? '#c9a7ff' : '#7ee0ff'));
   const occIndex = new Map();
 
