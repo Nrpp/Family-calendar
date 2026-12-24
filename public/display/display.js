@@ -485,11 +485,12 @@
 
   // ------------------------------------------------------------------ barra superior
   let tipIdx = 0, lastTicker = 0;
+  function setText(sel, t) { const el = $(sel); if (el && el.textContent !== t) el.textContent = t; }
   function tick() {
     const now = new Date(FC.now());
-    $('#clock-h').textContent = hm(now);
-    $('#clock-s').textContent = String(now.getSeconds()).padStart(2, '0');
-    $('#clock-date').textContent = cap(fmt(now, { weekday: 'long', day: 'numeric', month: 'long' }));
+    setText('#clock-h', hm(now));
+    setText('#clock-s', String(now.getSeconds()).padStart(2, '0'));
+    if (now.getSeconds() === 0 || !$('#clock-date').textContent) setText('#clock-date', cap(fmt(now, { weekday: 'long', day: 'numeric', month: 'long' })));
     if (S() && Date.now() - lastTicker > 9000) { lastTicker = Date.now(); renderTicker(); }
     renderTimers();
     if (nightEl && !nightEl.classList.contains('hidden')) renderNight();
@@ -604,7 +605,16 @@
     const host = $('#timers');
     const now = FC.now();
     const list = (st.timers || []).filter(t => !rung.has(t.id) || t.endsAt > now - 60e3);
-    host.innerHTML = html`${list.map(t => { const left = (t.endsAt - now) / 1000, p = Math.max(0, Math.min(1, left / t.duration));
+    const sig = list.map(t => t.id + (t.endsAt <= now ? '!' : '') + t.label).join('|');
+    if (sig === host.dataset.sig) {
+      for (const t of list) {
+        const el = host.querySelector(`[data-timer="${t.id}"]`); if (!el) continue;
+        const left = (t.endsAt - now) / 1000, p = Math.max(0, Math.min(1, left / t.duration));
+        const b = el.querySelector('b'), txt = left > 0 ? mmss(left) : '¡Ya!';
+        if (b.textContent !== txt) b.textContent = txt;
+        el.querySelectorAll('circle')[1].setAttribute('stroke-dasharray', `${(p * 94.25).toFixed(2)} 94.25`);
+      }
+    } else host.dataset.sig = sig, host.innerHTML = html`${list.map(t => { const left = (t.endsAt - now) / 1000, p = Math.max(0, Math.min(1, left / t.duration));
       return html`<div class="timer glass ${left <= 0 ? 'ringing' : ''}" data-timer="${t.id}"><svg class="ring" viewBox="0 0 36 36"><circle cx="18" cy="18" r="15" fill="none" stroke="rgba(255,255,255,.2)" stroke-width="4"/>
         <circle cx="18" cy="18" r="15" fill="none" stroke="#7ee0ff" stroke-width="4" stroke-linecap="round" stroke-dasharray="${(p * 94.25).toFixed(2)} 94.25" transform="rotate(-90 18 18)"/></svg>
         <div><b>${left > 0 ? mmss(left) : '¡Ya!'}</b><small>${t.emoji || '⏲️'} ${t.label}</small></div></div>`; })}`.s;

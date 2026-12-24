@@ -160,3 +160,11 @@ html { font-size: clamp(12.5px, 3.55vw, 15px); -webkit-text-size-adjust: 100%; t
 .avatar.lg { font-size: 1.3em; }
 input[type=text], input[type=number], input[type=date], input[type=time], input[type=datetime-local],
 input[type=password], input[type=url], input[type=search], select, textarea { font-size: 16px; padding: .55em .85em; border-radius: 13px; }
+
+/* Fluidez al hacer scroll: las tarjetas que se mueven con la página usan tinte liso. El desenfoque
+   real queda en lo que no se mueve (barra de abajo, cabecera y hojas), que es donde más se luce. */
+html.q-balanced #page .glass, html.q-ultra #page .glass { -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--tint-scroll, rgba(255, 255, 255, .15)); }
+html.light.q-balanced #page .glass, html.light.q-ultra #page .glass { --tint-scroll: rgba(255, 255, 255, .64); }
+html.q-balanced #page .glass .glass, html.q-ultra #page .glass .glass { background: var(--tint); }
+#page { will-change: scroll-position; }
+#page > * { animation-duration: .3s; }

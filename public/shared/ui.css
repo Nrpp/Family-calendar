@@ -76,12 +76,21 @@ img { display: block; }
 }
 
 /* Lite (Raspberry Pi): copia desenfocada del fondo, fija y alineada => vidrio esmerilado sin coste */
+/* Lite (Raspberry Pi 3): tinte liso un poco más opaco. Nada de fondos «fixed» ni desenfoques:
+   obligaban a repintar toda la pantalla con cada cambio (el reloj, cada segundo) y daban tirones. */
 html.q-lite .glass {
-  background:
-    linear-gradient(var(--tint), var(--tint)),
-    var(--wall-blur, none) center / cover fixed no-repeat;
+  background: var(--tint-lite, rgba(255, 255, 255, .17));
+  box-shadow: 0 6px 16px -8px rgba(0, 0, 0, .35), inset 0 1px 0 rgba(255, 255, 255, .35), 0 0 0 .5px rgba(255, 255, 255, .18);
 }
-html.q-lite .glass .glass { background: var(--tint); }
+html.light.q-lite .glass {
+  --tint-lite: rgba(255, 255, 255, .66);
+  box-shadow: 0 6px 16px -8px rgba(40, 55, 100, .25), inset 0 1px 0 #fff, 0 0 0 .5px rgba(22, 32, 58, .08);
+}
+html.q-lite .glass.strong, html.q-lite .glass.no-refract.strong { --tint-lite: rgba(255, 255, 255, .26); }
+html.light.q-lite .glass.strong { --tint-lite: rgba(255, 255, 255, .86); }
+html.q-lite .glass.dark { --tint-lite: rgba(8, 12, 30, .45); }
+html.q-lite *, html.q-lite *::before, html.q-lite *::after { text-shadow: none !important; }
+html.q-lite .glass .glass { background: var(--tint); box-shadow: 0 0 0 .5px var(--fill-line, rgba(255,255,255,.12)); }
 html.q-lite .glass::after { background: radial-gradient(140% 70% at 50% -20%, rgba(255,255,255,.18), rgba(255,255,255,0) 55%); }
 
 html.q-balanced .glass {
