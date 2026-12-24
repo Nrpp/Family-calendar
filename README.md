@@ -177,8 +177,8 @@ Con un **túnel de Cloudflare** el mando se abre en tu dominio (p. ej. `https://
 sin abrir puertos en el router. Desde fuera **solo se ve el mando**: la pantalla del calendario, el QR de
 emparejar y la WiFi de invitados se quedan en casa.
 
-1. **Pon un PIN de 6 cifras o más** (en el móvil: *Más → Ajustes → PIN*). Desde fuera no se acepta uno más corto,
-   y tras unos pocos fallos se bloquea un rato.
+1. Opcional: pon un PIN de 6 cifras o más (*Más → Ajustes → PIN*). Solo hace falta si activas el emparejado
+   desde fuera de casa (ver abajo).
 2. En el panel de Cloudflare ve a **Networking → Tunnels → Create a tunnel**, ponle un nombre (`calendario`),
    elige **Debian** y copia el comando que te da (`sudo cloudflared service install eyJ...`).
 3. En la Raspberry, pega solo el token (lo que empieza por `eyJ`):
@@ -196,6 +196,15 @@ emparejar y la WiFi de invitados se quedan en casa.
    de verse. Si quieres conservarla, usa un subdominio.
 
 Para comprobarlo o quitarlo: `bash scripts/tunel-cloudflare.sh estado` · `bash scripts/tunel-cloudflare.sh quitar`.
+
+**Cada móvil se activa una vez en casa.** Por seguridad, desde Internet no se puede meter el PIN: solo entran
+los móviles emparejados en la WiFi de casa. Para activar uno, estando en casa abre el mando con la dirección de
+la WiFi y pulsa *Más → Ajustes → Usar fuera de casa → Activar en este móvil*: se abre tu dominio ya emparejado
+(guárdalo en la pantalla de inicio del móvil). Si algún día necesitas emparejar desde fuera, hay un interruptor
+en Ajustes («Emparejar móviles nuevos desde fuera de casa»); entonces el PIN debe tener 6 cifras o más.
+
+**Menos robots (gratis, sin tarjeta):** en Cloudflare, *Security → WAF → Custom rules*, bloquea los países que
+no uses (`Country` `is not in` `Spain`…) y activa *Security → Bots → Bot Fight Mode*.
 
 ## 🛠️ Estructura
 

@@ -81,7 +81,9 @@ function tokenOf(req, url) {
 }
 
 function isAuthed(req, url) {
-  if (isLocal(req) || !S().settings.requirePin) return true;
+  if (isLocal(req)) return true;
+  // «Pedir PIN» apagado solo vale en la WiFi de casa: desde Internet siempre hace falta un móvil emparejado
+  if (!S().settings.requirePin && isLan(req)) return true;
   const t = tokenOf(req, url);
   return !!(t && store.secrets.tokens[t]);
 }
@@ -142,7 +144,14 @@ async function refreshIcs() {
 
 // ---------------------------------------------------------------- HTTP
 const failed = new Map(); // intentos de PIN fallidos por IP
-const outsideFails = { n: 0, t: Date.now() }; // fallos desde Internet, entre todas las IP
+const outsideFails = { n: 0, t: Date.now() };
+const handoffs = new Map(); // códigos para activar fuera de casa un móvil emparejado en casa
+function issueToken(req, res) {
+  const token = crypto.randomBytes(18).toString('base64url');
+  store.secrets.tokens[token] = { created: Date.now(), ua: String(req.headers['user-agent'] || '').slice(0, 120), outside: viaProxy(req) || undefined };
+  store.save();
+  return send(res, 200, { token }, 'application/json', { 'Set-Cookie': `fc_token=${token}; Path=/; Max-Age=31536000; SameSite=Lax; HttpOnly${https(req) ? '; Secure' : ''}` });
+} // fallos desde Internet, entre todas las IP
 
 async function handleApi(req, res, url) {
   const p = url.pathname;
@@ -158,24 +167,48 @@ async function handleApi(req, res, url) {
       if (Date.now() - outsideFails.t > 15 * 60e3) { outsideFails.n = 0; outsideFails.t = Date.now(); }
       if (outsideFails.n >= 30) return send(res, 429, { error: 'Demasiados intentos desde fuera de casa. Prueba dentro de un rato.' });
     }
+    // Por defecto, los móviles nuevos solo se emparejan en la WiFi de casa. Se responde antes de mirar
+    // el PIN: desde fuera no se puede ni probar.
+    if (!lan && !st.settings.allowRemotePairing) {
+      return send(res, 403, { error: 'Desde fuera de casa no se pueden emparejar móviles nuevos. Conéctate a la WiFi de casa, mete el PIN y después funcionará también fuera.', code: 'home-only' });
+    }
     const body = await readBody(req).catch(() => ({}));
     if (String(body.pin || '') !== String(st.settings.pin)) { f.n++; failed.set(ip, f); if (!lan) outsideFails.n++; return send(res, 401, { error: 'PIN incorrecto' }); }
     if (!lan && String(st.settings.pin).length < 6) {
       return send(res, 403, { error: 'Para usar el mando fuera de casa, el PIN tiene que tener 6 cifras o más. Cámbialo en Más → Ajustes estando en la WiFi de casa.' });
     }
     failed.delete(ip);
-    const token = crypto.randomBytes(18).toString('base64url');
-    store.secrets.tokens[token] = { created: Date.now(), ua: String(req.headers['user-agent'] || '').slice(0, 120) };
-    store.save();
-    return send(res, 200, { token }, 'application/json', { 'Set-Cookie': `fc_token=${token}; Path=/; Max-Age=31536000; SameSite=Lax; HttpOnly${https(req) ? '; Secure' : ''}` });
+    return issueToken(req, res);
   }
 
-  if (p === '/api/session') return send(res, 200, { ok: isAuthed(req, url), local: isLocal(req), lan: isLan(req) });
+  // Paso de un móvil ya emparejado en casa a la dirección de Internet: código de un solo uso, 10 minutos
+  if (p === '/api/handoff' && req.method === 'POST') {
+    const ip = clientIp(req), f = failed.get(ip) || { n: 0, t: Date.now() };
+    if (Date.now() - f.t > 5 * 60e3) { f.n = 0; f.t = Date.now(); }
+    if (f.n >= 10) return send(res, 429, { error: 'Demasiados intentos. Espera unos minutos.' });
+    const body = await readBody(req).catch(() => ({}));
+    const h = handoffs.get(String(body.code || ''));
+    if (!h || h.exp < Date.now()) { f.n++; failed.set(ip, f); return send(res, 401, { error: 'El enlace ha caducado. Vuelve a pulsarlo desde casa.' }); }
+    handoffs.delete(String(body.code));
+    return issueToken(req, res);
+  }
+
+  if (p === '/api/session') return send(res, 200, { ok: isAuthed(req, url), local: isLocal(req), lan: isLan(req), pairOutside: !!S().settings.allowRemotePairing });
 
   if (!isAuthed(req, url)) return send(res, 401, { error: 'No autorizado' });
 
   // Desde Internet solo se ofrece el mando: nada que sea propio de la pantalla
   if (viaProxy(req) && (p === '/api/pairqr' || p === '/api/wifiqr' || p === '/api/export' || p === '/api/import')) return send(res, 403, { error: 'Solo desde casa' });
+  if (p === '/api/handoff/new' && req.method === 'POST') {
+    // Solo desde un móvil ya emparejado y conectado a la WiFi de casa
+    if (!isLan(req)) return send(res, 403, { error: 'Hazlo conectado a la WiFi de casa' });
+    const base = String(st.settings.publicUrl || '').replace(/\/+$/, '');
+    if (!/^https:\/\/[^/]+$/.test(base)) return send(res, 400, { error: 'Escribe antes la dirección de Internet (https://…)' });
+    const code = crypto.randomBytes(24).toString('base64url');
+    for (const [k, v] of handoffs) if (v.exp < Date.now()) handoffs.delete(k);
+    handoffs.set(code, { exp: Date.now() + 10 * 60e3 });
+    return send(res, 200, { url: base + '/remote/#pair=' + code });
+  }
   if (p === '/api/info') {
     return send(res, 200, { remoteUrl: remoteUrl(), addresses: lanAddresses(), hostname: os.hostname(), port: PORT, version: require('../package.json').version });
   }
@@ -275,6 +308,10 @@ const server = http.createServer(async (req, res) => {
   res.setHeader('Referrer-Policy', 'no-referrer');
   res.setHeader('X-Frame-Options', 'DENY');
   try {
+    // Se aprende sola la dirección de Internet (la del túnel) para el botón «usar fuera de casa»
+    if (viaProxy(req) && https(req) && !S().settings.publicUrl && /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(String(req.headers.host || ''))) {
+      S().settings.publicUrl = 'https://' + req.headers.host; store.save(); broadcastCol('settings');
+    }
     // Desde Internet solo se ve el mando: la pantalla del calendario queda para casa
     if (viaProxy(req) && (url.pathname === '/display' || url.pathname.startsWith('/display/'))) {
       res.writeHead(302, { Location: '/remote/' });

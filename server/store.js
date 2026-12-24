@@ -34,6 +34,7 @@ function seed() {
       familyName: 'Nuestra familia',
       pin: String(Math.floor(1000 + Math.random() * 9000)),
       requirePin: true,
+      allowRemotePairing: false, // emparejar móviles nuevos desde fuera de casa (por Internet)
       location: { name: 'Madrid', lat: 40.4168, lon: -3.7038 },
       quality: 'auto',          // auto | lite | balanced | ultra
       theme: 'blanco',          // blanco | nube | aurora | atardecer | oceano | bosque | noche | navidad | caramelo | auto | photo

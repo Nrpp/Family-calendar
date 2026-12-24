@@ -42,9 +42,6 @@ else
   echo "⚠️  El túnel no ha arrancado. Mira el motivo con: sudo journalctl -u cloudflared -n 30"
 fi
 
-PIN="$(node -e "try{console.log(require('$(cd "$(dirname "$0")/.." && pwd)/data/db.json').settings.pin)}catch(e){console.log('')}" 2>/dev/null || true)"
-if [ "${#PIN}" -lt 6 ]; then
-  echo
-  echo "⚠️  Tu PIN tiene menos de 6 cifras. Desde fuera de casa el mando pide uno de 6 o más:"
-  echo "    cámbialo en el móvil (Más → Ajustes → PIN) estando en la WiFi de casa."
-fi
+echo
+echo "Siguiente paso: en casa, abre el mando con la dirección de la WiFi y pulsa"
+echo "Más → Ajustes → Usar fuera de casa → Activar en este móvil (una vez en cada móvil)."

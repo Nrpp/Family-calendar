@@ -26,6 +26,17 @@
   // ------------------------------------------------------------------ entrada con PIN
   const gate = $('#gate');
   async function authFlow() {
+    // Llegada desde casa con el botón «usar fuera de casa»: #pair=CÓDIGO&me=PERSONA
+    const hs = new URLSearchParams(location.hash.slice(1));
+    if (hs.get('pair')) {
+      history.replaceState(null, '', location.pathname);
+      const r = await fetch('/api/handoff', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: hs.get('pair') }) });
+      if (r.ok) {
+        const { token } = await r.json(); FC.token = token; localStorage.setItem('fc_token', token);
+        if (hs.get('me')) { me = hs.get('me'); localStorage.setItem('fc_me', me); }
+        setTimeout(() => toast('Listo: este mando ya funciona fuera de casa 🌍'), 800);
+      } else { const e = await r.json().catch(() => ({})); setTimeout(() => toast(e.error || 'No se pudo activar', 'bad'), 800); }
+    }
     const qs = new URLSearchParams(location.search);
     if (qs.get('pin')) {
       await login(qs.get('pin'));
@@ -34,6 +45,7 @@
     const r = await fetch('/api/session', { headers: FC.token ? { Authorization: 'Bearer ' + FC.token } : {} }).then(r => r.json()).catch(() => ({ ok: false }));
     onLan = r.lan !== false;
     if (r.ok) return start();
+    if (!onLan && !r.pairOutside) return showHomeOnly();
     showPin();
   }
   let onLan = true;
@@ -46,6 +58,14 @@
     const { token } = await r.json();
     FC.token = token; localStorage.setItem('fc_token', token);
     return true;
+  }
+  function showHomeOnly() {
+    gate.classList.remove('hidden');
+    gate.innerHTML = html`<div class="gate-card glass"><div class="big-emoji">🏠</div><h2>Empareja este móvil en casa</h2>
+      <p class="muted" style="margin:0">Por seguridad, los móviles nuevos solo se pueden emparejar conectados a la WiFi de casa.
+      En casa, abre el mando y pulsa <b>Más → Ajustes → Activar en este móvil</b> (sección «Usar fuera de casa»).
+      Solo hay que hacerlo una vez en cada móvil.</p>
+      <button class="btn glass press primary block" onclick="location.reload()">🔄 Ya estoy en casa</button></div>`.s;
   }
   function showPin() {
     let pin = '';
@@ -356,8 +376,14 @@
         <section class="sec glass"><header><h2>📶 WiFi de invitados</h2></header>
           <input type="text" placeholder="Nombre de la red" value="${s.wifi?.ssid || ''}" data-setwifi="ssid"><input type="text" placeholder="Contraseña" value="${s.wifi?.pass || ''}" data-setwifi="pass">
           <select data-setwifi="enc">${['WPA', 'WEP', 'nopass'].map(k => html`<option ${s.wifi?.enc === k ? 'selected' : ''}>${k}</option>`)}</select></section>
+        <section class="sec glass"><header><h2>🌍 Usar fuera de casa</h2></header>
+          <p class="muted" style="margin:0">Para usar el mando desde Internet, cada móvil se activa una vez <b>estando en la WiFi de casa</b>: pulsa el botón y se abrirá la dirección de Internet ya emparejada. Guárdala en la pantalla de inicio del móvil.</p>
+          <label class="field">Dirección de Internet<input type="url" placeholder="https://tudominio.com" value="${s.publicUrl || ''}" data-set="publicUrl"></label>
+          ${onLan ? html`<button class="btn glass press primary block" data-act="handoff">📲 Activar en este móvil</button>` : html`<small class="muted">✅ Este móvil ya está usando el mando desde fuera.</small>`}
+        </section>
         <section class="sec glass"><header><h2>🔐 Seguridad</h2></header>
           <div class="row"><span class="grow">Pedir PIN a los móviles</span><label class="switch"><input type="checkbox" ${s.requirePin ? 'checked' : ''} data-setbool="requirePin"><span></span></label></div>
+          <div class="row"><span class="grow">Emparejar móviles nuevos desde fuera de casa<br><small class="muted">Mejor apagado: así solo entran los móviles que se emparejaron en casa</small></span><label class="switch"><input type="checkbox" ${s.allowRemotePairing ? 'checked' : ''} data-setbool="allowRemotePairing"><span></span></label></div>
           <label class="field">PIN<input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="8" value="${s.pin}" data-set="pin"></label>
           ${String(s.pin || '').length < 6 ? html`<small class="muted">Para usar el mando fuera de casa el PIN debe tener 6 cifras o más.</small>` : ''}
           <button class="btn glass press danger" data-act="revoke">Desconectar todos los móviles</button></section>
@@ -730,6 +756,14 @@
     'routine-new': () => routineSheet(),
     'shop-clear': () => FC.send({ t: 'op', col: 'shopping', op: 'clearDone' }),
     'ics-refresh': () => FC.act('icsRefresh'),
+    'handoff': async () => {
+      try {
+        const r = await fetch('/api/handoff/new', { method: 'POST', headers: { Authorization: 'Bearer ' + FC.token } });
+        const d = await r.json();
+        if (!r.ok) return toast(d.error || 'No se pudo', 'bad');
+        location.href = d.url + (me ? '&me=' + encodeURIComponent(me) : '');
+      } catch (e) { toast('No se pudo', 'bad'); }
+    },
     'revoke': () => { if (confirm('Todos los móviles (también este) tendrán que volver a meter el PIN. ¿Seguir?')) FC.act('revokeTokens'); },
     'reward-new': () => sheet(html`<h2>Nueva recompensa</h2><form class="col"><div class="row"><input name="emoji" type="text" value="🎁" maxlength="4" style="width:4rem;text-align:center"><input name="title" type="text" placeholder="Ej: Elegir la cena" required></div>
       <label class="field">Cuesta (estrellas)<input name="cost" type="number" min="1" value="30"></label><button class="btn glass press primary block">Añadir</button></form>`,
