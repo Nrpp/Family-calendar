@@ -64,6 +64,7 @@ function parseICS(text, feed) {
           location: cur.location || '',
           notes: cur.notes || '',
           memberIds: feed.memberId ? [feed.memberId] : [],
+          type: feed.type || undefined,
           repeat: cur.repeat || { freq: 'none' },
           exdates: cur.exdates,
           external: feed.name || 'ICS',

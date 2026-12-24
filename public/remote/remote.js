@@ -291,9 +291,88 @@
     { id: 'fotos', icon: '🖼️', label: 'Fotos' }, { id: 'votos', icon: '🗳️', label: 'Votaciones' },
     { id: 'cuentas', icon: '⏳', label: 'Cuentas atrás' }, { id: 'capsula', icon: '💌', label: 'Cápsula del tiempo' },
     { id: 'pizarras', icon: '🖼️', label: 'Pizarras guardadas' }, { id: 'seguridad', icon: '🔐', label: 'Móviles y accesos' },
+    { id: 'avisos', icon: '🔔', label: 'Avisos al móvil' }, { id: 'presencia', icon: '📡', label: '¿Quién está en casa?' },
     { id: 'ajustes', icon: '⚙️', label: 'Ajustes' }
   ];
   const MASP = {
+    presencia() {
+      const st = S(), c = Object.assign({ enabled: false, devices: [], awayMode: 'saver', awayAfterMin: 10, greet: true }, st.settings.presence || {});
+      const p = FC.presence || { members: {}, devices: [], lastScan: [] };
+      const ms = st.members || [];
+      const since = t => { const d = new Date(t), today = FC.ymd(d) === FC.ymd(new Date()); return (today ? '' : fmt(d, { weekday: 'short' }) + ' ') + hm(d); };
+      const bubbles = ms.map(m => {
+        const x = (p.members || {})[m.id];
+        const cls = !c.enabled || !x || !x.tracked ? 'none' : x.home ? 'home' : 'away';
+        const txt = cls === 'none' ? 'Sin móvil vinculado' : cls === 'home' ? `En casa desde las ${since(x.since)}` : `Fuera desde las ${since(x.since)}`;
+        return html`<div class="pbub ${cls}" style="--c:${safeColor(m.color)}">${avatar(m)}<b>${m.name}</b><small>${cls === 'home' ? (x.via === 'wifi' ? '📶 ' : '🔵 ') : ''}${txt}</small></div>`;
+      });
+      const anyone = p.trackedAny ? (p.anyone ? '🏡 Hay alguien en casa' : '🌙 No hay nadie en casa') : '';
+      let warn = '';
+      if (c.enabled && p.available === false) warn = html`<div class="pwarn">⚠️ <b>La Raspberry no puede usar el Bluetooth.</b> ${p.error || ''}<br>En la Raspberry ejecuta una vez: <code>bash scripts/bluetooth.sh</code></div>`;
+      const wiz = pw.step ? wizard(st, p) : '';
+      const devs = c.devices.map(d => {
+        const m = mem(d.member), l = (p.devices || []).find(x => x.id === d.id) || {};
+        const state = l.seen ? (l.ok ? '🟢 Responde · visto ' + FC.ago(l.seen) : '⚪ No responde ahora · visto ' + FC.ago(l.seen)) : '⏳ Esperando la primera respuesta…';
+        return html`<div class="item"><span class="dev-ic">📱</span><span class="grow"><span class="t">${m ? m.emoji + ' ' + m.name : 'Sin persona'} · ${d.label}</span><br><small>${state}</small><br><small class="muted">${d.mac}</small></span>
+          <div class="acts"><button data-ptest="${d.mac}" title="Probar">📡</button><button data-pdel="${d.id}" title="Quitar">✕</button></div></div>`;
+      });
+      return html`<section class="sec glass presence-hero"><header><h2>📡 ¿Quién está en casa?</h2><span class="chip">${anyone}</span></header>
+          <div class="pbubs">${bubbles}</div>
+          ${c.enabled ? '' : html`<p class="muted" style="margin:0">La Raspberry busca por Bluetooth los móviles de la familia. Cuando no hay nadie, la pantalla pone las fotos de fondo y al volver os saluda. 👋</p>`}
+          ${warn}
+          ${pw.step ? '' : html`<button class="btn glass press primary block" data-act="pw-start">＋ Vincular un móvil</button>`}</section>
+        ${wiz}
+        ${c.devices.length ? html`<section class="sec glass"><header><h2>📱 Móviles vinculados</h2><span class="chip">${c.devices.length}</span></header>${devs}
+          <small class="muted">También cuenta como «en casa» usar el mando conectado a la WiFi de casa.</small></section>` : ''}
+        <section class="sec glass"><header><h2>⚙️ Cómo funciona</h2></header>
+          <div class="row"><span class="grow">Detectar quién está en casa</span><label class="switch"><input type="checkbox" ${c.enabled ? 'checked' : ''} data-pres="enabled" data-bool="1"><span></span></label></div>
+          <div class="tag">Cuando no haya nadie en casa</div>
+          <div class="seg seg3">${[['saver', '🖼️ Fotos de fondo'], ['night', '🌙 Apagar'], ['none', '😐 Nada']].map(([k, l]) => html`<button class="${c.awayMode === k ? 'on' : ''}" data-presmode="${k}">${l}</button>`)}</div>
+          <label class="field">Dar por ido a alguien tras<select data-pres="awayAfterMin" data-num="1">${[5, 10, 15, 30].map(n => html`<option value="${n}" ${+c.awayAfterMin === n ? 'selected' : ''}>${n} minutos sin verle</option>`)}</select></label>
+          <div class="row"><span class="grow">Saludar en la pantalla al llegar 👋</span><label class="switch"><input type="checkbox" ${c.greet !== false ? 'checked' : ''} data-pres="greet" data-bool="1"><span></span></label></div>
+        </section>`;
+    },
+    avisos() {
+      if (!pushSt.checked) checkPush();
+      const st = S(), s = st.settings, p = pushSt.prefs || {}, types = FC.eventTypes(st);
+      const ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
+      const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+      let hero;
+      if (!isSecureContext) hero = html`<div class="bell-hero off"><div class="bell">🔕</div><h3>Ábrelo desde Internet</h3>
+          <p>Los avisos solo funcionan con la dirección segura (https). ${onLan ? html`Pulsa <b>Ajustes → Usar fuera de casa → Activar en este móvil</b>, añade esa página a la pantalla de inicio y vuelve aquí desde la app.` : ''}</p></div>`;
+      else if (ios && !standalone) hero = html`<div class="bell-hero off"><div class="bell">📲</div><h3>Primero, instálalo en el iPhone</h3>
+          <ol class="steps"><li>En Safari pulsa <b>Compartir</b> <span class="ios-share">⬆︎</span></li><li><b>Añadir a pantalla de inicio</b></li><li>Abre el mando <b>desde el icono</b> y vuelve a esta página</li></ol></div>`;
+      else if (!('serviceWorker' in navigator) || !('PushManager' in window)) hero = html`<div class="bell-hero off"><div class="bell">🔕</div><h3>Este navegador no admite avisos</h3><p>Prueba con Chrome en Android o con la app de la pantalla de inicio en iPhone (iOS 16.4 o más).</p></div>`;
+      else if (pushSt.perm === 'denied') hero = html`<div class="bell-hero off"><div class="bell">🚫</div><h3>Avisos bloqueados</h3><p>Has dicho que no a las notificaciones. Actívalas en los <b>Ajustes del móvil → Notificaciones → ${ios ? 'Familia' : 'Chrome / Familia'}</b> y vuelve aquí.</p></div>`;
+      else if (pushSt.on) hero = html`<div class="bell-hero on"><div class="bell ring">🔔</div><h3>Avisos activados</h3><p>Este móvil recibirá los avisos aunque la app esté cerrada.</p>
+          <div class="row"><button class="btn glass press grow" data-act="push-test">📨 Enviar prueba</button><button class="btn glass press" data-act="push-off">Desactivar</button></div></div>`;
+      else hero = html`<div class="bell-hero"><div class="bell wiggle">🔔</div><h3>Recibe los avisos de casa</h3><p>Lluvia, exámenes, tareas, cumpleaños… directamente en este móvil.</p>
+          <button class="btn glass press primary block" data-act="push-on" ${pushSt.busy ? 'disabled' : ''}>${pushSt.busy ? 'Activando…' : '🔔 Activar avisos en este móvil'}</button></div>`;
+      const tgl = (key, on, label, sub = '') => html`<div class="row"><span class="grow">${label}${sub ? html`<br><small class="muted">${sub}</small>` : ''}</span><label class="switch"><input type="checkbox" ${on ? 'checked' : ''} data-pushpref="${key}" ${pushSt.on ? '' : 'disabled'}><span></span></label></div>`;
+      const DAYS_OPT = [[0, 'Ese día'], [1, '1 día antes'], [2, '2 días'], [3, '3 días'], [7, '1 semana']];
+      const rules = types.map(t => {
+        const r = FC.notifyRule(st, t.id);
+        return html`<div class="rule ${r.on ? '' : 'muted-rule'}"><div class="rule-h"><b>${t.emoji} ${t.name}</b>${t.custom ? html`<button class="mini-x" data-deltype="${t.id}" title="Borrar tipo">✕</button>` : ''}<span class="grow"></span>
+            <label class="switch"><input type="checkbox" ${r.on ? 'checked' : ''} data-rule="${t.id}|on"><span></span></label></div>
+          ${r.on ? html`<div class="mchips">${DAYS_OPT.map(([d, l]) => html`<label class="mchip"><input type="checkbox" ${(r.days || []).includes(d) ? 'checked' : ''} data-rule="${t.id}|day|${d}"><span>${l}</span></label>`)}
+            <label class="mchip"><input type="checkbox" ${r.hourBefore ? 'checked' : ''} data-rule="${t.id}|hourBefore"><span>⏰ 1 hora antes</span></label></div>
+            ${(r.days || []).length ? html`<label class="field inline">Hora del aviso<input type="time" value="${r.time}" data-rule="${t.id}|time"></label>` : ''}` : ''}</div>`;
+      });
+      return html`<section class="sec glass">${hero}</section>
+        <section class="sec glass"><header><h2>📱 Qué quiero recibir en este móvil</h2></header>
+          ${pushSt.on ? '' : html`<small class="muted">Activa los avisos para elegir.</small>`}
+          ${tgl('rain', p.rain !== false, '☔ Si va a llover o nevar', `Cada mañana a las ${s.rainTime || '07:30'}, solo si hace falta paraguas`)}
+          ${tgl('announce', p.announce !== false, '📣 Avisos de casa', '«¡A cenar!», «Salimos en 5 min»…')}
+          ${types.map(t => tgl('type:' + t.id, !(p.types && p.types[t.id] === false), `${t.emoji} ${t.name}`))}
+          ${tgl('others', !!p.others, '👀 También los eventos de los demás', meM() ? `Si está apagado, solo los de ${meM().name} y los de toda la familia` : 'Elige quién eres en el Mando para filtrar')}
+        </section>
+        <section class="sec glass"><header><h2>⏱️ Cuándo avisar <small class="muted">(para toda la familia)</small></h2></header>
+          ${rules}
+          <button class="btn glass press" data-newtype="rule">＋ Nuevo tipo personalizado</button>
+          <div class="rule"><div class="rule-h"><b>☔ Aviso de lluvia</b><span class="grow"></span><label class="switch"><input type="checkbox" ${s.notifyRain !== false ? 'checked' : ''} data-setbool="notifyRain"><span></span></label></div>
+            <label class="field inline">Hora del aviso<input type="time" value="${s.rainTime || '07:30'}" data-set="rainTime"></label></div>
+        </section>`;
+    },
     seguridad() {
       if (!secu.loading && Date.now() - secu.at > 10000) loadSecurity();
       if (!secu.data) return html`<section class="sec glass"><p class="muted" style="margin:0">Cargando…</p></section>`;
@@ -396,9 +475,11 @@
           <form class="quick-add" data-form="geo"><input name="q" type="search" placeholder="Busca tu ciudad"><button class="btn glass press">🔎</button></form><div id="geo-res" class="col"></div></section>
         <section class="sec glass"><header><h2>📥 Calendarios externos (ICS)</h2></header>
           <p class="muted" style="margin:0">Google Calendar: Configuración → tu calendario → «Dirección secreta en formato iCal». También iCloud y Outlook.</p>
-          ${(s.icsFeeds || []).map(f => html`<div class="item"><span class="grow"><span class="t">${f.name}</span><br><small class="ellipsis" style="display:block;max-width:14rem">${f.url}</small></span><div class="acts"><button data-delfeed="${f.id}">✕</button></div></div>`)}
+          ${(s.icsFeeds || []).map(f => html`<div class="item"><span class="grow"><span class="t">${FC.typeInfo(st, f.type || 'evento').emoji} ${f.name}</span><br><small class="ellipsis" style="display:block;max-width:14rem">${f.url}</small></span><div class="acts"><button data-delfeed="${f.id}">✕</button></div></div>`)}
           <form class="col" data-form="feed"><input name="name" type="text" placeholder="Nombre (ej: Trabajo de Mamá)" required><input name="url" type="url" placeholder="https://… .ics" required>
-            <select name="memberId"><option value="">Sin persona</option>${(st.members || []).map(m => html`<option value="${m.id}">${m.name}</option>`)}</select><button class="btn glass press">＋ Añadir calendario</button></form>
+            <select name="memberId"><option value="">Sin persona</option>${(st.members || []).map(m => html`<option value="${m.id}">${m.name}</option>`)}</select>
+            <div class="tag">¿De qué tipo son sus eventos?</div>${typeChips('evento', 'ftype')}
+            <button class="btn glass press">＋ Añadir calendario</button></form>
           <button class="btn glass press" data-act="ics-refresh">🔄 Actualizar ahora</button></section>
         <section class="sec glass"><header><h2>📶 WiFi de invitados</h2></header>
           <input type="text" placeholder="Nombre de la red" value="${s.wifi?.ssid || ''}" data-setwifi="ssid"><input type="text" placeholder="Contraseña" value="${s.wifi?.pass || ''}" data-setwifi="pass">
@@ -490,6 +571,7 @@
     const r = ev.repeat || { freq: 'none' };
     sheet(html`<h2>${isNew ? 'Nuevo evento' : 'Editar evento'}</h2><form class="col">
       <div class="row"><input name="emoji" type="text" value="${ev.emoji || ''}" placeholder="🙂" maxlength="4" style="width:4rem;text-align:center"><input name="title" type="text" value="${ev.title}" placeholder="Título" required></div>
+      <div class="tag">¿De qué tipo es?</div>${typeChips(ev.type || 'evento')}
       <div class="row"><span class="grow">Todo el día</span><label class="switch"><input type="checkbox" name="allDay" ${ev.allDay ? 'checked' : ''}><span></span></label></div>
       <div class="grid2"><label class="field">Fecha<input name="date" type="date" value="${ymd(s)}" required></label><label class="field">Hasta el día<input name="endDate" type="date" value="${ymd(e)}"></label></div>
       <div class="grid2 times"><label class="field">Empieza<input name="time" type="time" value="${hm(s)}"></label><label class="field">Termina<input name="endTime" type="time" value="${hm(e)}"></label></div>
@@ -518,7 +600,7 @@
       const repeat = { freq, interval: 1 };
       if (freq === 'weekly') repeat.byday = fd.getAll('byday').map(Number);
       if (freq !== 'none' && fd.get('until')) repeat.until = fd.get('until');
-      const item = { title: fd.get('title').trim(), emoji: fd.get('emoji').trim(), start, end, allDay, memberIds: fd.getAll('m'), location: fd.get('location').trim(), notes: fd.get('notes').trim(), repeat, reminderMin: +fd.get('reminder'), by: me };
+      const item = { title: fd.get('title').trim(), emoji: fd.get('emoji').trim(), type: fd.get('type') || 'evento', start, end, allDay, memberIds: fd.getAll('m'), location: fd.get('location').trim(), notes: fd.get('notes').trim(), repeat, reminderMin: +fd.get('reminder'), by: me };
       if (isNew) FC.add('events', item); else FC.update('events', ev.id, Object.assign(item, { repeat: null })) && FC.update('events', ev.id, { repeat });
       toast(isNew ? 'Evento creado 📅' : 'Evento guardado');
     },
@@ -534,6 +616,24 @@
       const del = $('[data-delev]', host);
       if (del) del.onclick = () => { if (confirm('¿Eliminar este evento?')) { FC.remove('events', ev.id); close(); } };
     });
+  }
+
+  // Chips de tipo de evento, con «＋ Personalizado» para crear uno nuevo al vuelo
+  function typeChips(sel, name = 'type') {
+    return html`<div class="mchips type-chips">${FC.eventTypes(S()).filter(t => t.id !== 'cumple' || sel === 'cumple').map(t => html`<label class="mchip"><input type="radio" name="${name}" value="${t.id}" ${t.id === sel ? 'checked' : ''}><span>${t.emoji} ${t.name}</span></label>`)}
+      <button type="button" class="mchip-add" data-newtype="${name}">＋ Personalizado</button></div>`;
+  }
+  function newCustomType(btn) {
+    const name = (prompt('Nombre del tipo (ej: Médico, Partido, Viaje…)') || '').trim().slice(0, 24);
+    if (!name) return;
+    const emoji = (prompt('Un emoji para «' + name + '» (opcional)', '⭐') || '⭐').trim().slice(0, 4) || '⭐';
+    const t = { id: 'c-' + FC.uid().slice(0, 6), name, emoji };
+    FC.merge('settings', { customTypes: (S().settings.customTypes || []).concat([t]) });
+    if (btn.dataset.newtype === 'rule') return toast(`Tipo «${name}» creado ${emoji}`);
+    const lab = document.createElement('label'); lab.className = 'mchip';
+    lab.innerHTML = html`<input type="radio" name="${btn.dataset.newtype}" value="${t.id}" checked><span>${t.emoji} ${t.name}</span>`.s;
+    btn.before(lab);
+    toast(`Tipo «${name}» creado. Elige cuándo avisar en Ajustes → Notificaciones`);
   }
 
   function noteSheet(drawing) {
@@ -661,8 +761,15 @@
     } else if (kind === 'capsule') {
       if (fd.get('openDate') <= ymd(new Date())) return toast('Elige una fecha futura 🔮');
       FC.add('capsules', { message: fd.get('message').trim(), openDate: fd.get('openDate'), author: me }); f.reset(); toast('Cápsula sellada hasta el ' + fd.get('openDate') + ' 🔒');
+    } else if (kind === 'pwmanual') {
+      const mac = fd.get('mac').trim().toUpperCase().replace(/-/g, ':');
+      if (!/^([0-9A-F]{2}:){5}[0-9A-F]{2}$/.test(mac)) return toast('Escríbela así: A4:C3:F0:12:34:56', 'warn');
+      pw.pick = { mac, name: '' }; pw.step = 3; render(); wzTop();
+    } else if (kind === 'pwsave') {
+      FC.act('presenceAdd', { mac: pw.pick.mac, label: (fd.get('label') || '').trim() || 'Móvil', member: pw.member });
+      pw.step = 0; FC.play('success'); toast('Móvil vinculado. Comprobando si responde… 📡'); render();
     } else if (kind === 'feed') {
-      const feeds = (S().settings.icsFeeds || []).concat([{ id: FC.uid(), name: fd.get('name').trim(), url: fd.get('url').trim(), memberId: fd.get('memberId') }]);
+      const feeds = (S().settings.icsFeeds || []).concat([{ id: FC.uid(), name: fd.get('name').trim(), url: fd.get('url').trim(), memberId: fd.get('memberId'), type: fd.get('ftype') || 'evento' }]);
       FC.merge('settings', { icsFeeds: feeds }); f.reset(); toast('Calendario añadido, sincronizando…');
     } else if (kind === 'geo') {
       const q = (fd.get('q') || '').trim(); if (!q) return;
@@ -710,6 +817,97 @@
   }
   FC.on('photofolder', m => { pf.status = m.status; pf.at = Date.now(); if (tab === 'mas' && sub.mas === 'fotos') render(); });
 
+  // ---------------------------------------------------------------- asistente para vincular un móvil por Bluetooth
+  const pw = { step: 0, member: '', os: /iPhone|iPad/.test(navigator.userAgent) ? 'ios' : 'android', pick: null, manual: false };
+  function wizard(st, p) {
+    const dots = html`<div class="wz-dots">${[1, 2, 3].map(i => html`<i class="${pw.step >= i ? 'on' : ''}"></i>`)}</div>`;
+    const head = (t) => html`<header><h2>${t}</h2><button class="btn sm glass press" data-act="pw-cancel">Cancelar</button></header>${dots}`;
+    if (pw.step === 1) return html`<section class="sec glass wz">${head('1 · ¿De quién es el móvil?')}
+      <div class="wz-people">${(st.members || []).map(m => html`<button class="wz-person press" style="--c:${safeColor(m.color)}" data-pwmember="${m.id}">${avatar(m)}<b>${m.name}</b></button>`)}</div></section>`;
+    if (pw.step === 2) {
+      const scanning = p.scanning, found = (p.lastScan || []).filter(d => !d.known);
+      return html`<section class="sec glass wz">${head('2 · Busca el móvil de ' + (mem(pw.member) || {}).name)}
+        <div class="seg"><button class="${pw.os === 'ios' ? 'on' : ''}" data-pwos="ios"> iPhone</button><button class="${pw.os === 'android' ? 'on' : ''}" data-pwos="android">🤖 Android</button></div>
+        <ol class="steps">${pw.os === 'ios'
+          ? html`<li>Abre <b>Ajustes → Bluetooth</b> y déjalo encendido</li><li><b>Quédate en esa pantalla</b> (así el iPhone se deja ver)</li><li>Pulsa «Buscar» aquí abajo</li>`
+          : html`<li>Abre <b>Ajustes → Dispositivos conectados → Vincular nuevo dispositivo</b></li><li><b>Quédate en esa pantalla</b> (así el móvil se deja ver)</li><li>Pulsa «Buscar» aquí abajo</li>`}</ol>
+        <div class="radar ${scanning ? 'on' : ''}"><i></i><i></i><i></i><span>${scanning ? '📡' : '📱'}</span>
+          ${found.slice(0, 6).map((d, i) => html`<em class="blip" style="--a:${i * 61 + 20}deg;--r:${2.4 + (i % 3) * 1.3}rem"></em>`)}</div>
+        <button class="btn glass press primary block" data-act="pw-scan" ${scanning ? 'disabled' : ''}>${scanning ? 'Buscando… (unos 20 segundos)' : found.length ? '🔄 Buscar otra vez' : '🔍 Buscar'}</button>
+        ${found.length ? html`<div class="tag">Toca tu móvil</div>${found.map(d => html`<button class="item wz-found press ${d.phone ? 'phone' : ''}" data-pwpick="${d.mac}|${d.name}"><span class="dev-ic">${d.phone ? '📱' : '🔹'}</span><span class="grow"><span class="t">${d.name || 'Sin nombre'}</span><br><small class="muted">${d.mac}</small></span><span>›</span></button>`)}`
+          : !scanning && p.lastScan && pw.searched ? html`<p class="muted" style="margin:0">No he encontrado ningún móvil. Comprueba que sigues en la pantalla de Bluetooth y vuelve a buscar.</p>` : ''}
+        <details class="wz-manual"><summary>¿No aparece? Escribe su dirección Bluetooth</summary>
+          <p class="muted">${pw.os === 'ios' ? html`En el iPhone: <b>Ajustes → General → Información → Bluetooth</b>.` : html`En Android: <b>Ajustes → Información del teléfono → Estado → Dirección Bluetooth</b>.`}</p>
+          <form class="quick-add" data-form="pwmanual"><input name="mac" placeholder="A4:C3:F0:12:34:56" autocapitalize="characters" autocomplete="off" required><button class="btn glass press">OK</button></form></details></section>`;
+    }
+    if (pw.step === 3) return html`<section class="sec glass wz">${head('3 · ¡Casi listo!')}
+      <div class="wz-done"><div class="wz-big">📱✨</div><p>Vas a vincular <b>${pw.pick.name || pw.pick.mac}</b> a <b>${(mem(pw.member) || {}).name}</b>.</p></div>
+      <form class="col" data-form="pwsave"><label class="field">Nombre para reconocerlo<input name="label" value="${pw.pick.name || 'Móvil'}" maxlength="40"></label>
+      <button class="btn glass press primary block">✅ Vincular</button></form>
+      <small class="muted">Ya puedes salir de la pantalla de Bluetooth del móvil: basta con tener el Bluetooth encendido.</small></section>`;
+    return '';
+  }
+  FC.on('presence', () => { if (tab === 'mas' && sub.mas === 'presencia') render(); });
+  const wzTop = () => requestAnimationFrame(() => { const w = $('.wz'); if (w) w.scrollIntoView({ block: 'start', behavior: 'smooth' }); });
+
+  // ---------------------------------------------------------------- avisos push
+  const pushSt = { checked: false, on: false, perm: 'default', prefs: null, busy: false, key: null };
+  const b64u = s => { const p = '='.repeat((4 - s.length % 4) % 4), b = atob((s + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(b, c => c.charCodeAt(0)); };
+  const swReady = () => navigator.serviceWorker.register('/remote/sw.js', { scope: '/remote/' }).then(() => navigator.serviceWorker.ready);
+  async function currentSub() { const reg = await swReady(); return reg.pushManager.getSubscription(); }
+  const postJ = (url, body) => api(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
+  async function checkPush() {
+    pushSt.checked = true;
+    if (!isSecureContext || !('serviceWorker' in navigator) || !('PushManager' in window)) return;
+    try {
+      pushSt.perm = Notification.permission;
+      const ps = await currentSub();
+      const r = await postJ('/api/push/status', { endpoint: ps ? ps.endpoint : '' });
+      pushSt.key = r.key; pushSt.on = !!(ps && r.subscribed && pushSt.perm === 'granted'); pushSt.prefs = r.prefs;
+      if (ps && !r.subscribed && pushSt.perm === 'granted') await saveSub(ps); // p. ej. tras «Desconectar todos»
+    } catch (e) { console.warn(e); }
+    if (tab === 'mas' && sub.mas === 'avisos') render();
+  }
+  async function saveSub(subn) {
+    await postJ('/api/push/subscribe', { sub: subn.toJSON(), prefs: pushSt.prefs });
+    pushSt.on = true;
+  }
+  async function pushOn() {
+    pushSt.busy = true; render();
+    try {
+      const perm = await Notification.requestPermission();
+      pushSt.perm = perm;
+      if (perm !== 'granted') { toast('Sin permiso no se pueden enviar avisos', 'warn'); return; }
+      const reg = await swReady();
+      if (!pushSt.key) pushSt.key = (await postJ('/api/push/status', {})).key;
+      let s = await reg.pushManager.getSubscription();
+      if (!s) s = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64u(pushSt.key) });
+      await saveSub(s);
+      FC.play('success'); toast('¡Avisos activados! 🔔'); FC.confetti && FC.confetti();
+      postJ('/api/push/test').catch(() => {});
+    } catch (e) { toast('No se pudieron activar: ' + e.message, 'warn'); }
+    finally { pushSt.busy = false; render(); }
+  }
+  async function pushOff() {
+    try { const s = await currentSub(); if (s) { await postJ('/api/push/unsubscribe', { endpoint: s.endpoint }); await s.unsubscribe(); } } catch (e) {}
+    pushSt.on = false; toast('Avisos desactivados en este móvil'); render();
+  }
+  async function setPushPref(key, val) {
+    const p = Object.assign({ types: {} }, pushSt.prefs || {});
+    p.types = Object.assign({}, p.types);
+    if (key.startsWith('type:')) p.types[key.slice(5)] = val; else p[key] = val;
+    pushSt.prefs = p;
+    try { const s = await currentSub(); if (s) await postJ('/api/push/prefs', { endpoint: s.endpoint, prefs: p }); } catch (e) { toast('No se pudo guardar', 'warn'); }
+  }
+  function setRule(spec, t) {
+    const [id, field, arg] = spec.split('|');
+    const st = S(), r = FC.notifyRule(st, id);
+    if (field === 'on' || field === 'hourBefore') r[field] = t.checked;
+    else if (field === 'time') r.time = t.value || '09:00';
+    else if (field === 'day') { const d = +arg; r.days = (r.days || []).filter(x => x !== d); if (t.checked) r.days.push(d); r.days.sort((a, b) => b - a); }
+    FC.merge('settings', { notifyRules: Object.assign({}, st.settings.notifyRules || {}, { [id]: r }) });
+  }
+
   function api(url, opts = {}) {
     opts.headers = Object.assign({ Authorization: 'Bearer ' + FC.token }, opts.headers || {});
     return fetch(url, opts).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); });
@@ -720,6 +918,9 @@
     if (d.set) { let v = t.value; if (d.num) v = +v; if (d.set === 'pin' && !/^\d{4,8}$/.test(v)) return toast('El PIN debe tener de 4 a 8 cifras'); FC.merge('settings', { [d.set]: v }); }
     else if (d.setbool) FC.merge('settings', { [d.setbool]: t.checked });
     else if (d.setwifi) FC.merge('settings', { wifi: { [d.setwifi]: t.value } });
+    else if (d.pushpref) setPushPref(d.pushpref, t.checked);
+    else if (d.pres) FC.merge('settings', { presence: { [d.pres]: d.bool ? t.checked : d.num ? +t.value : t.value } });
+    else if (d.rule) setRule(d.rule, t);
     else if (d.localq) { localStorage.setItem('fc_q', t.value); Glass.setQuality(t.value); }
     else if (d.status) { FC.merge('statuses', { [me]: { status: d.status, text: '', ts: Date.now() } }); FC.play('pop'); }
     else if (d.meal) {
@@ -758,7 +959,7 @@
   }
 
   document.addEventListener('click', e => {
-    const t = e.target.closest('[data-tab],[data-me],[data-nav],[data-cal],[data-calmode],[data-screen],[data-ann],[data-timer],[data-mood],[data-act],[data-del],[data-edit],[data-showday],[data-pin],[data-react],[data-sub],[data-shop],[data-chore],[data-editchore],[data-give],[data-redeem],[data-step],[data-editroutine],[data-vote],[data-closepoll],[data-delphoto],[data-pickfolder],[data-revoke],[data-secfilter],[data-editmember],[data-delfeed],[data-geo],[data-bcolor],[data-bsize],[data-btool],[data-bbg],[data-bact],[data-bload]');
+    const t = e.target.closest('[data-tab],[data-me],[data-nav],[data-cal],[data-calmode],[data-screen],[data-ann],[data-timer],[data-mood],[data-act],[data-del],[data-edit],[data-showday],[data-pin],[data-react],[data-sub],[data-shop],[data-chore],[data-editchore],[data-give],[data-redeem],[data-step],[data-editroutine],[data-vote],[data-closepoll],[data-delphoto],[data-pickfolder],[data-newtype],[data-deltype],[data-ptest],[data-pdel],[data-presmode],[data-pwmember],[data-pwos],[data-pwpick],[data-revoke],[data-secfilter],[data-editmember],[data-delfeed],[data-geo],[data-bcolor],[data-bsize],[data-btool],[data-bbg],[data-bact],[data-bload]');
     if (!t) return;
     const d = t.dataset, st = S();
     if (d.tab) { tab = d.tab; localStorage.setItem('fc_tab', tab); if (tab === 'mas') sub.mas = ''; $('#page').scrollTop = 0; render(); }
@@ -786,6 +987,14 @@
     else if (d.vote) { const [pollId, optionId] = d.vote.split('|'); FC.act('vote', { pollId, optionId, voter: me }); }
     else if (d.closepoll) { const p = st.polls.find(x => x.id === d.closepoll); if (p) FC.update('polls', p.id, { closed: !p.closed }); }
     else if (d.delphoto) { if (confirm(d.usb ? '¿Dejar de mostrar esta foto? (no se borra del USB)' : '¿Borrar esta foto?')) FC.act('photoDelete', { id: d.delphoto }); }
+    else if (d.newtype) newCustomType(t);
+    else if (d.ptest) { FC.act('presenceTest', { mac: d.ptest }); toast('Llamando al móvil por Bluetooth… 📡'); }
+    else if (d.pdel) { if (confirm('¿Quitar este móvil? Ya no se usará para saber si está en casa.')) FC.act('presenceRemove', { id: d.pdel }); }
+    else if (d.presmode) FC.merge('settings', { presence: { awayMode: d.presmode } });
+    else if (d.pwmember) { pw.member = d.pwmember; pw.step = 2; render(); wzTop(); }
+    else if (d.pwos) { pw.os = d.pwos; render(); }
+    else if (d.pwpick) { const i = d.pwpick.indexOf('|'); pw.pick = { mac: d.pwpick.slice(0, i), name: d.pwpick.slice(i + 1) }; pw.step = 3; render(); wzTop(); }
+    else if (d.deltype) { if (confirm('¿Borrar este tipo? Sus eventos pasarán a ser «Evento».')) FC.merge('settings', { customTypes: (S().settings.customTypes || []).filter(x => x.id !== d.deltype) }); }
     else if (d.revoke) {
       const dev = secu.data && secu.data.devices.find(x => x.id === d.revoke);
       if (!confirm(dev && dev.current ? 'Es ESTE móvil: tendrás que volver a emparejarlo en casa. ¿Seguir?' : '¿Desconectar este móvil? Tendrá que volver a emparejarse en casa.')) return;
@@ -846,6 +1055,12 @@
       <input name="text" type="text" placeholder="Ej: Llego en 10 minutos" maxlength="60"><button class="btn glass press primary block">Publicar</button></form>`,
       fd => { FC.merge('statuses', { [me]: { status: fd.get('status'), text: fd.get('text').trim(), ts: Date.now() } }); }),
     'sec-refresh': () => loadSecurity(),
+    'push-on': () => pushOn(),
+    'pw-start': () => { Object.assign(pw, { step: (S().members || []).length ? 1 : 0, member: '', pick: null, searched: false }); if (!pw.step) toast('Añade antes a la familia en Ajustes'); render(); wzTop(); },
+    'pw-cancel': () => { pw.step = 0; render(); },
+    'pw-scan': () => { pw.searched = true; FC.act('presenceScan'); },
+    'push-off': () => pushOff(),
+    'push-test': () => postJ('/api/push/test').then(r => toast(r.sent ? 'Aviso de prueba enviado 📨' : 'No llegó: prueba a desactivar y activar', r.sent ? '' : 'warn')).catch(() => toast('No se pudo enviar', 'warn')),
     'pf-scan': () => { pf.status = null; loadPhotoFolder(); render(); },
     'pf-more': () => { photoLimit += 60; render(); },
     'poll-new': () => sheet(html`<h2>🗳️ Nueva votación</h2><form class="col"><input name="q" type="text" placeholder="¿Qué hacemos el sábado?" required>

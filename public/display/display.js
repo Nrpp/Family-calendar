@@ -544,10 +544,56 @@
     el.innerHTML = html`<span class="wi">${wIcon(c.weather_code, c.is_day)}</span><div><div class="wt">${Math.round(c.temperature_2m)}°</div>
       <div class="wd">${i >= 0 ? `↑${Math.round(w.daily.temperature_2m_max[0])}° ↓${Math.round(w.daily.temperature_2m_min[0])}°` : ''}<br>Sensación ${Math.round(c.apparent_temperature)}°</div></div>`.s;
   }
+  // ------------------------------------------------------------------ ¿quién está en casa?
+  function presOf(id) {
+    const p = FC.presence;
+    if (!p || !p.enabled || !p.members || !p.members[id] || !p.members[id].tracked) return null;
+    return p.members[id];
+  }
+  let awayActive = false;
+  function checkAway() {
+    const p = FC.presence, st = S(); if (!st) return;
+    const c = st.settings.presence || {};
+    const empty = !!(p && p.enabled && p.trackedAny && !p.anyone);
+    if (empty && !awayActive && (c.awayMode || 'saver') !== 'none') {
+      awayActive = true;
+      if (c.awayMode === 'night') { stopSaver(); forceNight = true; nightEl.classList.remove('hidden'); renderNight(); }
+      else { stopSaver(); startSaver({ away: true }); }
+    } else if (!empty && awayActive) {
+      awayActive = false;
+      wake();
+    }
+  }
+  FC.on('presence', () => { renderFamily(); checkAway(); });
+  FC.on('connected', () => setTimeout(checkAway, 800));
+  FC.on('arrived', m => {
+    const st = S(); if (!st || (st.settings.presence || {}).greet === false) return;
+    wake();
+    const ms = m.members.map(mem).filter(Boolean);
+    if (!ms.length) return;
+    const now = new Date(), end = addDays(startOfDay(now), 1);
+    const ids = new Set(ms.map(x => x.id));
+    const next = occurrences(allEvents(st), now, end).filter(o => o.start > now || o.allDay).filter(o => !(o.ev.memberIds || []).length || o.ev.memberIds.some(i => ids.has(i))).slice(0, 3);
+    const notes = (st.notes || []).filter(n => n.to && ids.has(n.to)).length;
+    const names = ms.map(x => x.name);
+    const who = names.length > 1 ? names.slice(0, -1).join(', ') + ' y ' + names[names.length - 1] : names[0];
+    const h = now.getHours(), hi = h < 6 ? '¡Buenas noches' : h < 13 ? '¡Buenos días' : h < 21 ? '¡Hola' : '¡Buenas noches';
+    const w = FC.weather && FC.weather.current;
+    showOverlay(html`<div class="welcome glass strong no-refract">
+        <div class="wl-avs">${ms.map(x => html`<div class="wl-av" style="--c:${safeColor(x.color)}">${avatar(x)}</div>`)}</div>
+        <h1>${hi}, ${who}! 👋</h1>
+        <p class="muted">${m.wasEmpty ? 'Bienvenidos a casa' : 'Qué bien que estés en casa'}${w ? html` · ${wIcon(w.weather_code, w.is_day)} ${Math.round(w.temperature_2m)}°` : ''}</p>
+        ${next.length ? html`<div class="wl-list">${next.map(o => html`<div class="wl-ev" style="--c:${evColor(o.ev)}"><b>${o.allDay ? 'Hoy' : hm(o.start)}</b> ${o.ev.emoji || ''} ${eventTitle(o)}</div>`)}</div>` : html`<p class="wl-free">Nada más en la agenda hoy ✨</p>`}
+        ${notes ? html`<p class="wl-notes">📝 Tienes ${notes} ${notes === 1 ? 'nota' : 'notas'} en el muro</p>` : ''}
+      </div>`, { timeout: 14000, id: 'welcome' });
+    FC.play('chime');
+  });
+
   function renderFamily() {
     const st = S();
     $('#family-strip').innerHTML = html`${(st.members || []).map(m => { const s = (st.statuses || {})[m.id]; const def = s && FC.STATUSES.find(x => x.id === s.status);
-      return html`<div class="fam" style="--c:${safeColor(m.color)}">${avatar(m)}${def ? html`<span class="st">${def.emoji}</span>` : ''}<small>${m.name}</small></div>`; })}
+      const pr = presOf(m.id);
+      return html`<div class="fam ${pr ? (pr.home ? 'is-home' : 'is-away') : ''}" style="--c:${safeColor(m.color)}">${avatar(m)}${def ? html`<span class="st">${def.emoji}</span>` : ''}${pr ? html`<span class="pr" title="${pr.home ? 'En casa' : 'Fuera'}">${pr.home ? '🏠' : ''}</span>` : ''}<small>${m.name}</small></div>`; })}
       <span class="conn ${FC.connected ? '' : 'off'}" title="Conexión"></span>`.s;
   }
 
@@ -694,13 +740,13 @@
     if (saverOn) stopSaver();
     if (!nightEl.classList.contains('hidden')) { nightEl.classList.add('hidden'); wakeUntil = Date.now() + 3 * 60e3; forceNight = false; }
   }
-  function startSaver() {
+  function startSaver(opts = {}) {
     if (saverOn) return;
     saverOn = true;
     const photos = (S().photos || []).slice();
     saverEl = document.createElement('div');
-    saverEl.className = 'saver' + (photos.length ? '' : ' nophotos');
-    saverEl.innerHTML = '<div class="sclock glass"><b></b><span></span></div>' + (photos.length ? '<div class="scap glass dark hidden"></div>' : '');
+    saverEl.className = 'saver' + (photos.length ? '' : ' nophotos') + (opts.away ? ' away' : '');
+    saverEl.innerHTML = '<div class="sclock glass"><b></b><span></span>' + (opts.away ? '<em class="away-chip">🏡 No hay nadie en casa</em>' : '') + '</div>' + (photos.length ? '<div class="scap glass dark hidden"></div>' : '');
     document.body.appendChild(saverEl);
     $('.sclock span', saverEl).textContent = cap(fmt(new Date(), { weekday: 'long', day: 'numeric', month: 'long' }));
     $('.sclock b', saverEl).textContent = hm(new Date());
@@ -748,6 +794,7 @@
     else if (!night && !nightEl.classList.contains('hidden')) nightEl.classList.add('hidden');
     const idleMin = st.settings.screensaverMin || 0;
     if (!night && idleMin > 0 && !saverOn && Date.now() - lastActive > idleMin * 60e3 && current !== 'board') startSaver();
+    if (awayActive && !saverOn && nightEl.classList.contains('hidden') && Date.now() - lastActive > 2 * 60e3) { awayActive = false; checkAway(); }
     if (!saverOn && st.settings.rotateHome && current !== 'home' && current !== 'board' && Date.now() - lastActive > 3 * 60e3) go('home');
   }
   nightEl.addEventListener('pointerdown', () => wake());

@@ -139,11 +139,44 @@
   }
 
   /** Todos los eventos: propios + externos (ICS) + cumpleaños automáticos + cuentas atrás. */
+  // ------------------------------------------------------------ tipos de evento
+  // Sirven para saber de qué avisar y cuándo (Ajustes → Notificaciones). Los personalizados se guardan en settings.customTypes.
+  const BASE_TYPES = [
+    { id: 'evento', name: 'Evento', emoji: '📅' },
+    { id: 'examen', name: 'Examen', emoji: '📝' },
+    { id: 'tarea', name: 'Tarea', emoji: '✅' },
+    { id: 'cumple', name: 'Cumpleaños', emoji: '🎂' }
+  ];
+  // Cuándo avisar de cada tipo: días antes (0 = el mismo día) a la hora «time», y/o una hora antes de empezar
+  const NOTIFY_DEFAULTS = {
+    evento: { on: true, days: [], hourBefore: true, time: '09:00' },
+    examen: { on: true, days: [3, 1], hourBefore: false, time: '19:00' },
+    tarea: { on: true, days: [1, 0], hourBefore: false, time: '08:30' },
+    cumple: { on: true, days: [1, 0], hourBefore: false, time: '09:00' },
+    custom: { on: true, days: [1], hourBefore: false, time: '19:00' }
+  };
+  function eventTypes(state) {
+    const custom = ((state && state.settings && state.settings.customTypes) || []).filter(t => t && t.id && t.name);
+    return BASE_TYPES.concat(custom.map(t => ({ id: t.id, name: t.name, emoji: t.emoji || '⭐', custom: true })));
+  }
+  const typeOf = ev => ev.type || (ev.kind === 'birthday' ? 'cumple' : 'evento');
+  function typeInfo(state, id) { return eventTypes(state).find(t => t.id === id) || BASE_TYPES[0]; }
+  function notifyRule(state, id) {
+    const saved = ((state && state.settings && state.settings.notifyRules) || {})[id];
+    const def = NOTIFY_DEFAULTS[id] || NOTIFY_DEFAULTS.custom;
+    return Object.assign({}, def, saved || {});
+  }
+
   function allEvents(state) {
-    const list = (state.events || []).concat(state.extEvents || []);
+    const list = (state.events || []).concat(state.extEvents || []).map(ev => {
+      // Sin emoji propio, se muestra el del tipo (📝 examen, ✅ tarea…)
+      if (ev.emoji) return ev;
+      const t = typeInfo(state, typeOf(ev));
+      return t.id === 'evento' ? ev : Object.assign({}, ev, { emoji: t.emoji });
+    });
     for (const m of state.members || []) {
       if (m.birthday && /^\d{4}-\d{2}-\d{2}$/.test(m.birthday)) {
-        list.push({ id: 'bday-' + m.id, title: `Cumple de ${m.name}`, emoji: '🎂', start: m.birthday, allDay: true, memberIds: [m.id], repeat: { freq: 'yearly', interval: 1 }, birthYear: +m.birthday.slice(0, 4), readonly: true, kind: 'birthday' });
+        list.push({ id: 'bday-' + m.id, title: `Cumple de ${m.name}`, emoji: '🎂', start: m.birthday, allDay: true, memberIds: [m.id], repeat: { freq: 'yearly', interval: 1 }, birthYear: +m.birthday.slice(0, 4), readonly: true, kind: 'birthday', type: 'cumple' });
       }
     }
     return list;
@@ -353,12 +386,14 @@
         ws.onmessage = e => {
           let m; try { m = JSON.parse(e.data); } catch (_) { return; }
           if (m.t === 'hello') {
-            this.state = m.state; this.weather = m.weather; this.offset = m.serverTime - Date.now();
+            this.state = m.state; this.weather = m.weather; this.presence = m.presence || null; this.offset = m.serverTime - Date.now();
             this.connected = true; this.emit('connected', m); this.emit('change', '*');
           } else if (m.t === 'col') {
             if (this.state) { this.state[m.col] = m.value; this.emit('change', m.col); }
           } else if (m.t === 'weather') {
             this.weather = m.weather; this.emit('change', 'weather');
+          } else if (m.t === 'presence') {
+            this.presence = m.p; this.emit('presence', m.p);
           } else if (m.t === 'toast') {
             toast(m.text, m.kind);
           } else this.emit(m.t, m);
@@ -382,6 +417,7 @@
   window.FC = FC;
   Object.assign(FC, {
     html, raw, esc, $, $$, uid, pad, ymd, hm, localStr, parseLocal, addDays, startOfDay, sameDay, daysBetween, startOfWeek, fmt, cap,
+    BASE_TYPES, NOTIFY_DEFAULTS, eventTypes, typeOf, typeInfo, notifyRule,
     DAYS, DAYS_SHORT, MONTHS, relDay, inWords, ago, mmss, occurrences, allEvents, eventTitle, wIcon, wText,
     questionOfDay, quoteOfDay, MOODS, MOOD_LABEL, STATUSES, NOTE_COLORS, smartTips, choreDone, points, streak,
     play, toast, confetti, dayOfYear

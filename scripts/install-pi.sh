@@ -40,7 +40,7 @@ case "$BOOT" in no|servidor|todo) ;; *) echo "--arranque debe ser no, servidor o
 echo "==> Instalando dependencias del sistema"
 sudo apt-get update
 # fonts-noto-color-emoji: sin ella Raspberry Pi OS no muestra los emojis (salen cuadrados o en blanco)
-sudo apt-get install -y curl unclutter fonts-noto-color-emoji fonts-noto-core
+sudo apt-get install -y curl unclutter fonts-noto-color-emoji fonts-noto-core bluez libcap2-bin
 fc-cache -f >/dev/null 2>&1 || true
 if ! command -v node >/dev/null || [ "$(node -p 'process.versions.node.split(".")[0]')" -lt 18 ]; then
   sudo apt-get install -y nodejs npm

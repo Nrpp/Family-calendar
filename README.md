@@ -55,7 +55,7 @@ Se cambia en el móvil: *Más → Ajustes → Aspecto → Fondo*. La calidad se 
 2. **Pizarra mágica** — se dibuja **a la vez desde varios móviles y la pantalla**, en vivo, viendo un "cursor fantasma" con el nombre de quién dibuja. Boli, rotulador, neón, arcoíris y goma; 4 fondos; deshacer; galería de pizarras guardadas.
 3. **Muro de notas** — notas de colores, fijadas, para alguien concreto, con letra manuscrita, **notas dibujadas a mano** desde el móvil, que caducan solas, y reacciones ❤️ tocando la nota.
 
-**Y 24 extra**
+**Y 27 extra**
 
 4. 🧠 **Asistente familiar**: cruza tiempo + agenda + listas ("hoy llueve: paraguas", "mañana se madruga", "el cumple de X es en 3 días", "¿qué cenamos?").
 5. 📣 **Llamar a todos con respuesta**: "¡A cenar!" sale a pantalla completa con campana y llega a todos los móviles, que contestan "¡Voy!", "5 min"… y las respuestas aparecen en la pantalla.
@@ -82,6 +82,12 @@ Se cambia en el móvil: *Más → Ajustes → Aspecto → Fondo*. La calidad se 
 25. 📥 **Calendarios externos** de Google / iCloud / Outlook (enlace ICS secreto).
 26. 📶 **WiFi de invitados por QR** y **emparejado del móvil por QR**.
 27. 💾 **Copia de seguridad** descargable y restaurable.
+28. 📡 **¿Quién está en casa?**: la Raspberry hace «ping» por Bluetooth a los móviles de la familia. Si no hay nadie,
+    la pantalla pone las fotos de fondo (o se apaga), y al llegar alguien le saluda con su agenda del día.
+29. 🔔 **Avisos en el móvil** (app de la pantalla de inicio en iPhone o Android): «hoy va a llover», «examen en 3 días»,
+    tareas, cumpleaños, «¡A cenar!»… aunque la app esté cerrada.
+30. 🏷️ **Tipos de evento**: examen, evento, tarea, cumpleaños o **personalizados** (Médico, Partido…), cada uno con su
+    emoji y sus propios avisos (cuántos días antes y a qué hora).
 
 ## 🚀 Instalación en la Raspberry Pi 3
 
@@ -163,6 +169,29 @@ Cada móvil mete el PIN **una sola vez**: después queda emparejado (si escaneas
 hace falta, porque el QR ya lleva el PIN). Para que todos los móviles lo vuelvan a pedir:
 *Más → Ajustes → Desconectar todos los móviles*. Lo que entra por Cloudflare u otro proxy siempre necesita el PIN.
 
+### ¿Quién está en casa? (Bluetooth)
+
+1. En la Raspberry, una sola vez: `bash scripts/bluetooth.sh` (instala BlueZ y da permiso para el «ping»).
+   Con `bash scripts/bluetooth.sh estado` compruebas que está todo bien.
+2. En el mando: *Más → 📡 ¿Quién está en casa? → Vincular un móvil*. Eliges de quién es, abres en ese móvil la pantalla
+   de Bluetooth (así se deja ver) y pulsas **Buscar**: aparece en el radar y lo tocas. No hace falta emparejarlo.
+3. Listo: basta con llevar el Bluetooth encendido. Usar el mando desde la WiFi de casa también cuenta como «en casa».
+
+Puedes elegir qué hace la pantalla cuando no hay nadie (fotos de fondo, apagarse o nada), cuántos minutos sin ver
+un móvil hacen falta para darle por ido y si saluda al llegar.
+
+### Avisos en el móvil
+
+Funcionan en la app instalada en la pantalla de inicio, abierta desde **la dirección de Internet** (https), porque
+los móviles solo permiten avisos en páginas seguras.
+- **iPhone** (iOS 16.4 o más): Safari → Compartir → *Añadir a pantalla de inicio*, abrir desde el icono.
+- **Android**: Chrome → *Instalar app* (o *Añadir a pantalla de inicio*).
+
+Después, en *Más → 🔔 Avisos al móvil → Activar*. Cada móvil elige qué recibe (lluvia, avisos de casa, cada tipo de
+evento, y si quiere también los de los demás), y en *Cuándo avisar* se decide para toda la familia cuántos días antes
+y a qué hora llega cada tipo. Al crear un evento eliges **¿De qué tipo es?** y con *＋ Personalizado* creas los tuyos.
+Los calendarios externos (ICS) también tienen tipo: por ejemplo, el calendario del cole como «Examen».
+
 ### Probar en un ordenador
 
 ```bash
@@ -218,11 +247,13 @@ server/index.js      HTTP + WebSocket, acciones (votos, ruleta, avisos, puntos�
 server/store.js      almacén JSON con escrituras atómicas (cuida la tarjeta SD)
 server/ics.js        importador ICS (RRULE, EXDATE, día completo, zonas horarias)
 server/usbphotos.js  carpeta de fotos del USB
+server/notify.js     avisos push (lluvia, eventos por tipo, avisos de casa)
+server/presence.js   ¿quién está en casa? por Bluetooth
 public/shared/       glass.js (motor Liquid Glass), core.js (sync, fechas, recurrencias), board.js (pizarra), ui.css
 public/display/      la pantalla de la Pi
 public/remote/       el mando del móvil
 docs/img/            capturas de este README
-scripts/             instalador, control (calendario.sh), lanzador kiosco y túnel de Cloudflare
+scripts/             instalador, control (calendario.sh), lanzador kiosco, Bluetooth y túnel de Cloudflare
 ```
 
 Variables de entorno: `PORT` (por defecto 3000) y `FC_DATA_DIR` (carpeta de datos).

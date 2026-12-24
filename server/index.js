@@ -114,6 +114,8 @@ function remoteUrl() {
 
 // ---------------------------------------------------------------- tiempo (Open-Meteo, sin API key)
 let weather = null;
+const { createNotifier } = require('./notify');
+const notifier = createNotifier({ store, getWeather: () => weather });
 async function refreshWeather() {
   const loc = S().settings.location || {};
   if (typeof loc.lat !== 'number') return;
@@ -245,8 +247,9 @@ async function handleApi(req, res, url) {
   }
   if (p === '/api/devices/me' && req.method === 'POST') {
     const body = await readBody(req).catch(() => ({}));
-    const meta = store.secrets.tokens[tokenOf(req, url)];
+    const tk = tokenOf(req, url), meta = store.secrets.tokens[tk];
     if (meta && meta.member !== body.member) { meta.member = String(body.member || '').slice(0, 40) || undefined; store.save(); }
+    if (meta) notifier.setMember(devId(tk), meta.member);
     return send(res, 200, { ok: true });
   }
   if (p === '/api/devices/revoke' && req.method === 'POST') {
@@ -255,9 +258,36 @@ async function handleApi(req, res, url) {
     if (!t) return send(res, 404, { error: 'Ese móvil ya no está' });
     const m = store.secrets.tokens[t];
     delete store.secrets.tokens[t];
+    notifier.removeDevice(devId(t));
     audit('revoked', req, { target: devId(t), targetMember: m.member, targetUa: m.ua });
     kickToken(t);
     return send(res, 200, { ok: true });
+  }
+  // ---- notificaciones push
+  if (p.startsWith('/api/push/') && req.method === 'POST') {
+    const body = await readBody(req).catch(() => ({}));
+    const tk = tokenOf(req, url), meta = store.secrets.tokens[tk];
+    if (!meta) return send(res, 403, { error: 'Empareja antes este móvil' });
+    const dev = devId(tk);
+    if (p === '/api/push/status') {
+      const s = store.secrets.push && store.secrets.push.find(x => x.endpoint === body.endpoint);
+      return send(res, 200, { key: notifier.publicKey(), subscribed: !!s, prefs: s ? s.prefs : notifier.DEFAULT_PREFS });
+    }
+    if (p === '/api/push/subscribe') {
+      try { notifier.subscribe(body.sub, { dev, member: meta.member, ua: shortUa(req), prefs: body.prefs }); }
+      catch (e) { return send(res, 400, { error: e.message }); }
+      audit('push-on', req, { dev });
+      return send(res, 200, { ok: true });
+    }
+    if (p === '/api/push/prefs') {
+      const s = store.secrets.push && store.secrets.push.find(x => x.endpoint === body.endpoint && x.dev === dev);
+      if (!s) return send(res, 404, { error: 'Activa antes los avisos' });
+      s.prefs = notifier.cleanPrefs(body.prefs || {}); store.save();
+      return send(res, 200, { ok: true, prefs: s.prefs });
+    }
+    if (p === '/api/push/unsubscribe') { notifier.unsubscribe(String(body.endpoint || '')); return send(res, 200, { ok: true }); }
+    if (p === '/api/push/test') { const n = await notifier.test(dev); return send(res, 200, { sent: n }); }
+    return send(res, 404, { error: 'No encontrado' });
   }
   if (p === '/api/handoff/new' && req.method === 'POST') {
     // Solo desde un móvil ya emparejado y conectado a la WiFi de casa
@@ -413,6 +443,7 @@ server.on('upgrade', (req, socket, head) => {
     ws.role = url.searchParams.get('role') || (isLocal(req) ? 'display' : 'remote');
     ws.token = tokenOf(req, url) || '';
     ws.req = { headers: req.headers, socket: { remoteAddress: req.socket.remoteAddress } };
+    ws.lan = isLan(req);
     if (store.secrets.tokens[ws.token]) {
       touch(ws.token, req);
       if (viaProxy(req)) audit('outside-connect', req, { dev: devId(ws.token) }, 30 * 60e3);
@@ -422,15 +453,27 @@ server.on('upgrade', (req, socket, head) => {
   });
 });
 
+// Última vez que cada persona usó el mando desde la WiFi de casa (cuenta como «en casa»)
+const lanSeenAt = {};
+function markLan(ws) {
+  if (!ws.lan || ws.role !== 'remote') return;
+  const meta = store.secrets.tokens[ws.token];
+  if (meta && meta.member) lanSeenAt[meta.member] = Date.now();
+}
+const { createPresence } = require('./presence');
+const presence = createPresence({ store, broadcast: m => broadcast(m), lanSeen: id => lanSeenAt[id] || 0 });
+
 wss.on('connection', ws => {
-  ws.on('pong', () => { ws.isAlive = true; });
+  ws.on('pong', () => { ws.isAlive = true; markLan(ws); });
+  markLan(ws);
   ws.send(JSON.stringify({
-    t: 'hello', role: ws.role, serverTime: Date.now(), state: store.publicState(), weather,
+    t: 'hello', role: ws.role, serverTime: Date.now(), state: store.publicState(), weather, presence: presence.snapshot(),
     live: [...pendingStrokes.values()], announcements: announcements.filter(a => Date.now() - a.ts < 10 * 60e3)
   }));
   ws.on('message', raw => {
     let m;
     try { m = JSON.parse(raw); } catch (e) { return; }
+    markLan(ws);
     try { handleMessage(ws, m); } catch (e) { console.error('[ws]', e); }
   });
 });
@@ -453,6 +496,7 @@ function handleMessage(ws, m) {
       if (col === 'settings' && m.patch) {
         if (m.patch.location) refreshWeather();
         if (m.patch.icsFeeds) refreshIcs();
+        if (m.patch.presence) presence.refresh();
         if ('photoFolder' in m.patch) usb.setFolder(m.patch.photoFolder).then(() => { broadcastCol('photos'); broadcast({ t: 'photofolder', status: usb.status() }); });
       }
     }
@@ -537,7 +581,9 @@ function handleAct(ws, m) {
     case 'announce': {
       const a = { t: 'announce', id: store.uid(), text: String(m.text || '').slice(0, 200), emoji: String(m.emoji || '📣').slice(0, 8), from: m.from || '', rsvp: !!m.rsvp, ts: Date.now(), answers: {}, sound: m.sound || 'chime' };
       announcements.push(a); if (announcements.length > 20) announcements.shift();
-      broadcast(a); return;
+      broadcast(a);
+      notifier.announce(a, ws.token && store.secrets.tokens[ws.token] ? devId(ws.token) : null).catch(() => {});
+      return;
     }
     case 'rsvp': {
       const a = announcements.find(x => x.id === m.annId);
@@ -546,6 +592,23 @@ function handleAct(ws, m) {
       return;
     }
     case 'dismissAnnounce': broadcast({ t: 'dismissAnnounce', annId: m.annId }); return;
+    // ---- ¿quién está en casa? (Bluetooth)
+    case 'presenceScan': presence.scan(); return;
+    case 'presenceAdd': {
+      const mac = presence.normMac(m.mac);
+      if (!presence.MAC_RE.test(mac)) return reply({ t: 'toast', text: 'La dirección Bluetooth no es válida (ej: A4:C3:F0:12:34:56)', kind: 'warn' });
+      const cur = Object.assign({ devices: [] }, st.settings.presence || {});
+      const devices = (cur.devices || []).filter(d => d.mac !== mac);
+      devices.push({ id: store.uid(), mac, label: String(m.label || 'Móvil').slice(0, 40), member: String(m.member || '').slice(0, 40), added: Date.now() });
+      store.applyOp({ t: 'op', col: 'settings', op: 'merge', patch: { presence: { enabled: true, devices } } });
+      broadcastCol('settings'); presence.test(mac).catch(() => {}); return;
+    }
+    case 'presenceRemove': {
+      const cur = st.settings.presence || {};
+      store.applyOp({ t: 'op', col: 'settings', op: 'merge', patch: { presence: { devices: (cur.devices || []).filter(d => d.id !== m.id) } } });
+      broadcastCol('settings'); presence.publish(true); return;
+    }
+    case 'presenceTest': presence.test(m.mac).then(ok => reply({ t: 'toast', text: ok ? '✅ ¡Te veo! El móvil responde por Bluetooth' : '😕 No responde. ¿Tiene el Bluetooth encendido y está cerca?', kind: ok ? '' : 'warn' })).catch(e => reply({ t: 'toast', text: e.message, kind: 'warn' })); return;
     case 'spin': {
       const options = (m.options || []).map(String).filter(Boolean).slice(0, 16);
       if (options.length < 2) return;
@@ -622,7 +685,7 @@ function handleAct(ws, m) {
     }
     case 'icsRefresh': refreshIcs().then(() => reply({ t: 'toast', text: 'Calendarios externos actualizados 🔄' })); return;
     case 'weatherRefresh': refreshWeather(); return;
-    case 'revokeTokens': store.secrets.tokens = {}; audit('revoked-all', ws.req || { headers: {}, socket: {} }); store.saveNow();
+    case 'revokeTokens': store.secrets.tokens = {}; store.secrets.push = []; audit('revoked-all', ws.req || { headers: {}, socket: {} }); store.saveNow();
       for (const c of wss.clients) if (c.token) { try { c.close(4001, 'revocado'); } catch (e) {} } reply({ t: 'toast', text: 'Todos los móviles tendrán que volver a emparejarse' }); return;
   }
 }
