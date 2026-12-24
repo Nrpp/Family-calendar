@@ -186,8 +186,8 @@
           ${notes.length ? notes.map(miniNote) : html`<div class="empty">Escribe una nota desde el móvil ✍️</div>`}
         </div></section>
         <section class="card glass family-mini"><header><h2>💞 Familia</h2></header><div class="body fam-body">
-          ${(st.members || []).slice(0, 4).map(m => html`<div class="fam-row">${avatar(m)}<b>${m.name}</b><span class="mood">${moods[m.id] || ''}</span>
-            <span class="pts">⭐ ${FC.points(st, m.id)}</span></div>`)}
+          ${(st.members || []).slice(0, 4).map(m => { const ss = (st.statuses || {})[m.id], sd = ss && ss.status && FC.STATUSES.find(x => x.id === ss.status); return html`<div class="fam-row">${avatar(m)}<span class="fam-who"><b>${m.name}</b>${sd ? html`<small class="fam-st">${sd.emoji} ${ss.text || sd.label}</small>` : ''}</span><span class="mood">${moods[m.id] || ''}</span>
+            <span class="pts">⭐ ${FC.points(st, m.id)}</span></div>`; })}
           <div class="qod muted">💬 ${FC.questionOfDay()}</div>
         </div></section>
         </div>

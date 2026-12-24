@@ -126,7 +126,7 @@
     raf = requestAnimationFrame(() => {
       raf = 0;
       const a = document.activeElement;
-      if (!force && a && $('#page').contains(a) && /INPUT|TEXTAREA|SELECT/.test(a.tagName)) { pendingRender = true; return; }
+      if (!force && a && $('#page').contains(a) && /INPUT|TEXTAREA|SELECT/.test(a.tagName) && !/radio|checkbox|range|button|submit/.test(a.type)) { pendingRender = true; return; }
       render();
     });
   }
@@ -182,8 +182,11 @@
         ${(st.timers || []).filter(t => t.endsAt > FC.now()).map(t => html`<div class="item"><span>${t.emoji || '⏲️'}</span><span class="grow t">${t.label}</span><b data-countdown="${t.endsAt}">${mmss((t.endsAt - FC.now()) / 1000)}</b><div class="acts"><button data-del="timers|${t.id}">✕</button></div></div>`)}
       </section>
       <section class="sec glass"><header><h2>🙋 Yo ahora</h2></header>
+        ${(() => { const def = myStatus.status && FC.STATUSES.find(x => x.id === myStatus.status); return def ? html`<div class="st-now" style="--c:${def.color}"><span class="st-emo">${def.emoji}</span><span class="grow"><b>${myStatus.text || def.label}</b><br><small class="muted">${myStatus.text && !def.hidden ? def.label + ' · ' : ''}${ago(myStatus.ts)} · se ve en la pantalla</small></span><button class="btn sm glass press" data-act="status-clear">Quitar</button></div>` : ''; })()}
+        <form class="row st-form" data-form="mystatus"><input name="text" type="text" maxlength="60" placeholder="✍️ Escribe algo: «Llego a las 8»…" value="${myStatus.text || ''}" autocomplete="off"><button class="btn glass press primary">Poner</button></form>
+        <div class="st-sugs">${['Llego en 10 min', 'Vuelvo para cenar', 'En casa de la abuela', 'En el médico', 'Comprando', 'Llámame si necesitas algo'].map(t => html`<button class="mchip" data-sttext="${t}"><span>${t}</span></button>`)}</div>
         <div class="tag">Mi estado</div>
-        <div class="mchips">${FC.STATUSES.map(s => html`<label class="mchip" style="--c:${s.color}"><input type="radio" name="mystatus" value="${s.id}" ${myStatus.status === s.id ? 'checked' : ''} data-status="${s.id}"><span>${s.emoji} ${s.label}</span></label>`)}</div>
+        <div class="mchips">${FC.STATUSES.filter(s => !s.hidden).map(s => html`<label class="mchip" style="--c:${s.color}"><input type="radio" name="mystatus" value="${s.id}" ${myStatus.status === s.id ? 'checked' : ''} data-status="${s.id}"><span>${s.emoji} ${s.label}</span></label>`)}</div>
         <div class="tag">¿Cómo me siento hoy?</div>
         <div class="emojis">${FC.MOODS.map(e => html`<button class="${myMood === e ? 'on' : ''}" data-mood="${e}">${e}</button>`)}</div>
       </section>
@@ -857,6 +860,15 @@
     });
   }
 
+  // Mensaje propio en «Yo ahora»: se suma al estado elegido (o va solo, con 💬)
+  function setMyText(text) {
+    text = String(text || '').trim().slice(0, 60);
+    const cur = (S().statuses || {})[me] || {};
+    const status = cur.status && cur.status !== 'msg' ? cur.status : text ? 'msg' : '';
+    FC.merge('statuses', { [me]: { status, text, ts: Date.now() } });
+    FC.play('pop'); toast(text ? 'Puesto: «' + text + '» 💬' : 'Mensaje quitado');
+  }
+
   // ---------------------------------------------------------------- foto de perfil: elegir, encuadrar y guardar pequeña
   function pickPhoto(id, after) {
     const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*';
@@ -1047,6 +1059,8 @@
     } else if (kind === 'capsule') {
       if (fd.get('openDate') <= ymd(new Date())) return toast('Elige una fecha futura 🔮');
       FC.add('capsules', { message: fd.get('message').trim(), openDate: fd.get('openDate'), author: me }); f.reset(); toast('Cápsula sellada hasta el ' + fd.get('openDate') + ' 🔒');
+    } else if (kind === 'mystatus') {
+      setMyText(fd.get('text')); if (document.activeElement) document.activeElement.blur();
     } else if (kind === 'gcal') {
       gc.busy = true; gc.err = ''; render();
       postJ('/api/gcal/connect', { url: fd.get('url').trim() }).then(r => { FC.play('success'); toast(`¡Conectado! ${r.calendars.length} calendarios de Google 🟦`); })
@@ -1222,7 +1236,7 @@
     else if (d.pres) FC.merge('settings', { presence: { [d.pres]: d.bool ? t.checked : d.num ? +t.value : t.value } });
     else if (d.rule) setRule(d.rule, t);
     else if (d.localq) { localStorage.setItem('fc_q', t.value); Glass.setQuality(t.value); }
-    else if (d.status) { FC.merge('statuses', { [me]: { status: d.status, text: '', ts: Date.now() } }); FC.play('pop'); }
+    else if (d.status) { const cur = (S().statuses || {})[me] || {}; FC.merge('statuses', { [me]: { status: d.status, text: cur.text || '', ts: Date.now() } }); FC.play('pop'); }
     else if (d.meal) {
       const [date, slot] = d.meal.split('|');
       const ex = (S().meals || []).find(m => m.date === date && m.slot === slot);
@@ -1259,7 +1273,7 @@
   }
 
   document.addEventListener('click', e => {
-    const t = e.target.closest('[data-tab],[data-me],[data-nav],[data-cal],[data-calmode],[data-screen],[data-ann],[data-timer],[data-mood],[data-act],[data-del],[data-edit],[data-showday],[data-pin],[data-react],[data-sub],[data-shop],[data-chore],[data-editchore],[data-give],[data-redeem],[data-step],[data-editroutine],[data-vote],[data-closepoll],[data-delphoto],[data-pickfolder],[data-newtype],[data-deltype],[data-feedicon],[data-copycal],[data-ptest],[data-pdel],[data-presmode],[data-pwmember],[data-pwos],[data-pwpick],[data-revoke],[data-secfilter],[data-editmember],[data-delfeed],[data-geo],[data-bcolor],[data-bsize],[data-btool],[data-bbg],[data-bact],[data-bload]');
+    const t = e.target.closest('[data-tab],[data-me],[data-sttext],[data-nav],[data-cal],[data-calmode],[data-screen],[data-ann],[data-timer],[data-mood],[data-act],[data-del],[data-edit],[data-showday],[data-pin],[data-react],[data-sub],[data-shop],[data-chore],[data-editchore],[data-give],[data-redeem],[data-step],[data-editroutine],[data-vote],[data-closepoll],[data-delphoto],[data-pickfolder],[data-newtype],[data-deltype],[data-feedicon],[data-copycal],[data-ptest],[data-pdel],[data-presmode],[data-pwmember],[data-pwos],[data-pwpick],[data-revoke],[data-secfilter],[data-editmember],[data-delfeed],[data-geo],[data-bcolor],[data-bsize],[data-btool],[data-bbg],[data-bact],[data-bload]');
     if (!t) return;
     const d = t.dataset, st = S();
     if (d.tab) { tab = d.tab; localStorage.setItem('fc_tab', tab); if (tab === 'mas') sub.mas = ''; $('#page').scrollTop = 0; render(); }
@@ -1271,6 +1285,7 @@
     else if (d.screen) FC.send({ t: 'screen', mode: d.screen });
     else if (d.ann) { const [emoji, text] = d.ann.split('|'); FC.act('announce', { emoji, text, from: me, rsvp: true, sound: 'bell' }); toast('Aviso enviado 📣'); }
     else if (d.timer) { FC.act('timerAdd', { seconds: +d.timer * 60, label: `${d.timer} min`, by: me }); toast(`Temporizador de ${d.timer} min ⏲️`); }
+    else if (d.sttext) setMyText(d.sttext);
     else if (d.mood) { FC.act('mood', { memberId: me, mood: d.mood }); FC.play('pop'); }
     else if (d.del) { const [col, id] = d.del.split('|'); FC.remove(col, id); }
     else if (d.edit) {
@@ -1360,6 +1375,7 @@
     'spin-custom': () => sheet(html`<h2>🎡 Ruleta</h2><form class="col"><input name="title" type="text" placeholder="¿Qué decidimos?" value="¿Qué cenamos?">
       <label class="field">Opciones (una por línea)<textarea name="opts" rows="6">Pizza 🍕\nTortilla 🥚\nSushi 🍣\nHamburguesa 🍔</textarea></label><button class="btn glass press primary block">¡Girar en la pantalla!</button></form>`,
       fd => { const options = fd.get('opts').split('\n').map(s => s.trim()).filter(Boolean); if (options.length < 2) return false; FC.act('spin', { title: fd.get('title'), options, from: me }); }),
+    'status-clear': () => { FC.merge('statuses', { [me]: { status: '', text: '', ts: Date.now() } }); toast('Estado quitado'); },
     'status-text': () => sheet(html`<h2>💬 Mi estado</h2><form class="col"><div class="mchips">${FC.STATUSES.map((s, i) => html`<label class="mchip" style="--c:${s.color}"><input type="radio" name="status" value="${s.id}" ${i === 3 ? 'checked' : ''}><span>${s.emoji} ${s.label}</span></label>`)}</div>
       <input name="text" type="text" placeholder="Ej: Llego en 10 minutos" maxlength="60"><button class="btn glass press primary block">Publicar</button></form>`,
       fd => { FC.merge('statuses', { [me]: { status: fd.get('status'), text: fd.get('text').trim(), ts: Date.now() } }); }),

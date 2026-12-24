@@ -273,7 +273,8 @@
     { id: 'out', label: 'Fuera', emoji: '🌍', color: '#c9a7ff' },
     { id: 'sport', label: 'Deporte', emoji: '⚽', color: '#69db7c' },
     { id: 'sleep', label: 'Durmiendo', emoji: '😴', color: '#748ffc' },
-    { id: 'busy', label: 'No molestar', emoji: '⛔', color: '#ff6b81' }
+    { id: 'busy', label: 'No molestar', emoji: '⛔', color: '#ff6b81' },
+    { id: 'msg', label: 'Mensaje', emoji: '💬', color: '#a5d8ff', hidden: true } // solo texto, sin estado fijo
   ];
   const NOTE_COLORS = { yellow: '#ffe066', pink: '#ff9ec7', blue: '#8fd3ff', green: '#9ff0b5', purple: '#cdb4ff', orange: '#ffc078' };
 

@@ -347,3 +347,5 @@ html:not(.light) .saver.nophotos.away { background: radial-gradient(120% 90% at 
 .welcome { position: relative; overflow: hidden; }
 .wl-bar { position: absolute; left: 0; bottom: 0; height: .35rem; width: 100%; background: linear-gradient(90deg, #ff8fb1, #7ec8ff); transform-origin: left; animation: wlbar linear forwards; opacity: .7; }
 @keyframes wlbar { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+.home .fam-who { display: flex; flex-direction: column; min-width: 0; line-height: 1.15; }
+.home .fam-st { font-size: .72rem; opacity: .75; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 11rem; }
