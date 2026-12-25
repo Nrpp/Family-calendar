@@ -610,14 +610,15 @@
     const c = st.settings.presence || {};
     if (c.greet === false && !m.test) return;
     wake();
-    let ids = (m.members || []).filter(id => mem(id));
+    let ids = (m.members || []).filter(id => FC.person(id));
     if (!ids.length) return;
     let wasEmpty = m.wasEmpty;
     if (welcome && welcome.el.isConnected) { ids = Array.from(new Set(welcome.ids.concat(ids))); wasEmpty = welcome.wasEmpty || wasEmpty; welcome.el.close(); }
-    const ms = ids.map(mem);
+    const ms = ids.map(id => FC.person(id));
+    const onlyGuests = ms.every(x => !mem(x.id));
     const now = new Date(), end = addDays(startOfDay(now), 1);
     const set = new Set(ids);
-    const next = occurrences(allEvents(st), now, end).filter(o => o.start > now || o.allDay).filter(o => !(o.ev.memberIds || []).length || o.ev.memberIds.some(i => set.has(i))).slice(0, ms.length > 1 ? 4 : 3);
+    const next = occurrences(allEvents(st), now, end).filter(o => o.start > now || o.allDay).filter(o => !(o.ev.memberIds || []).length || o.ev.memberIds.some(i => set.has(i))).slice(0, onlyGuests ? 0 : ms.length > 1 ? 4 : 3);
     const notes = (st.notes || []).filter(n => n.to && set.has(n.to)).length;
     const names = ms.map(x => x.name);
     const who = names.length > 1 ? names.slice(0, -1).join(', ') + ' y ' + names[names.length - 1] : names[0];
@@ -628,8 +629,8 @@
     const el = showOverlay(html`<div class="welcome glass strong no-refract">
         <div class="wl-avs">${ms.map(x => html`<div class="wl-av" style="--c:${safeColor(x.color)}">${avatar(x)}</div>`)}</div>
         <h1>${title}</h1>
-        <p class="muted">${hi.slice(1)} · ${ms.length > 1 ? 'Qué bien que estéis en casa' : wasEmpty ? 'Ya estás en casa 🏡' : 'Qué bien que estés en casa'}${w ? html` · ${wIcon(w.weather_code, w.is_day)} ${Math.round(w.temperature_2m)}°` : ''}</p>
-        ${next.length ? html`<div class="wl-list">${next.map(o => html`<div class="wl-ev" style="--c:${evColor(o.ev)}"><b>${o.allDay ? 'Hoy' : hm(o.start)}</b> ${o.ev.emoji || ''} ${eventTitle(o)}</div>`)}</div>` : html`<p class="wl-free">Nada más en la agenda hoy ✨</p>`}
+        <p class="muted">${hi.slice(1)} · ${onlyGuests ? (ms.length > 1 ? 'Qué alegría veros por aquí' : 'Qué alegría verte por aquí') : ms.length > 1 ? 'Qué bien que estéis en casa' : wasEmpty ? 'Ya estás en casa 🏡' : 'Qué bien que estés en casa'}${w ? html` · ${wIcon(w.weather_code, w.is_day)} ${Math.round(w.temperature_2m)}°` : ''}</p>
+        ${onlyGuests ? '' : next.length ? html`<div class="wl-list">${next.map(o => html`<div class="wl-ev" style="--c:${evColor(o.ev)}"><b>${o.allDay ? 'Hoy' : hm(o.start)}</b> ${o.ev.emoji || ''} ${eventTitle(o)}</div>`)}</div>` : html`<p class="wl-free">Nada más en la agenda hoy ✨</p>`}
         ${notes ? html`<p class="wl-notes">📝 ${ms.length > 1 ? 'Tenéis' : 'Tienes'} ${notes} ${notes === 1 ? 'nota' : 'notas'} en el muro</p>` : ''}
         <div class="wl-bar" style="animation-duration:${secs}s"></div>
       </div>`, { timeout: secs * 1000, id: 'welcome' });
@@ -646,6 +647,7 @@
     $('#family-strip').innerHTML = html`${(st.members || []).map(m => { const s = (st.statuses || {})[m.id]; const def = s && FC.STATUSES.find(x => x.id === s.status);
       const pr = presOf(m.id);
       return html`<div class="fam ${pr ? (pr.home ? 'is-home' : 'is-away') : ''}" style="--c:${safeColor(m.color)}">${avatar(m)}${def ? html`<span class="st">${def.emoji}</span>` : ''}${pr ? html`<span class="pr" title="${pr.home ? 'En casa' : 'Fuera'}">${pr.home ? '🏠' : ''}</span>` : ''}<small>${m.name}</small></div>`; })}
+      ${(st.guests || []).filter(g => { const pr = presOf(g.id); return pr && pr.home; }).map(g => html`<div class="fam is-home guest" style="--c:${safeColor(g.color)}">${avatar(g)}<span class="pr" title="De visita">👋</span><small>${g.name}</small></div>`)}
       <span class="conn ${FC.connected ? '' : 'off'}" title="Conexión"></span>`.s;
   }
 

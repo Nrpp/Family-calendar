@@ -387,3 +387,6 @@ body.welcoming #app { filter: blur(2px); }
 button.item { width: 100%; border: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; }
 .h-item .acts { display: flex; gap: .3rem; margin-left: auto; }
 .h-item .acts button { border: 0; background: rgba(0,0,0,.06); width: 2rem; height: 2rem; border-radius: 50%; display: grid; place-items: center; cursor: pointer; color: inherit; font: inherit; }
+
+.pin-in { font-size: 1.8rem; letter-spacing: .5em; text-align: center; }
+.wz-person small { font-size: .7rem; opacity: .6; }

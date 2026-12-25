@@ -20,7 +20,9 @@ const LISTS = [
   'routines', 'gratitude', 'extEvents'
 ,
   // herramientas de casa (public/shared/house.js)
-  'pantry', 'staples', 'plants', 'maint', 'pets', 'car', 'stash', 'loans', 'bins', 'meds', 'medkit', 'health', 'docs', 'bills', 'expenses', 'piggy', 'wishes', 'recipes', 'movies', 'plans', 'books', 'packing', 'school', 'habits', 'goals', 'reminders', 'contacts'
+  'pantry', 'staples', 'plants', 'maint', 'pets', 'car', 'stash', 'loans', 'bins', 'meds', 'medkit', 'health', 'docs', 'bills', 'expenses', 'piggy', 'wishes', 'recipes', 'movies', 'plans', 'books', 'packing', 'school', 'habits', 'goals', 'reminders', 'contacts',
+  // invitados: vienen a menudo; se detecta si están en casa, pero no usan el mando
+  'guests'
 ];
 const OBJECTS = ['settings', 'board', 'moods', 'statuses'];
 
@@ -183,6 +185,11 @@ function applyOp(o) {
 
 /** Versión pública de una colección (la cápsula del tiempo oculta el mensaje hasta su fecha). */
 function publicCol(col) {
+  if (col === 'members') {
+    // «locked»: tiene PIN propio (el PIN, cifrado, se queda en los secretos)
+    const pins = secrets.memberPins || {};
+    return state.members.map(m => pins[m.id] ? Object.assign({}, m, { locked: true }) : (m.locked ? Object.assign({}, m, { locked: false }) : m));
+  }
   if (col === 'capsules') {
     const t = today();
     return state.capsules.map(c => c.openDate <= t ? c : Object.assign({}, c, { message: '', locked: true }));

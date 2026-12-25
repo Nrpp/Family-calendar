@@ -497,6 +497,8 @@
     merge(col, patch) { return this.send({ t: 'op', col, op: 'merge', patch }); },
     act(a, data = {}) { return this.send(Object.assign({ t: 'act', a }, data)); },
     member(id) { return (this.state && this.state.members || []).find(m => m.id === id); },
+    guest(id) { return (this.state && this.state.guests || []).find(m => m.id === id); },
+    person(id) { return this.member(id) || this.guest(id); }, // familia o invitado
     connect(role) {
       this.role = role;
       let delay = 800;

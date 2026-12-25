@@ -122,7 +122,8 @@ function createPresence({ store, broadcast, lanSeen, audio = () => ({}) }) {
   function computeHome() {
     const c = cfg(), now = Date.now(), away = Number(process.env.FC_AWAY_MS) || Math.max(2, c.awayAfterMin || 10) * 60e3;
     const out = {};
-    for (const m of S().members || []) {
+    const guests = new Set((S().guests || []).map(g => g.id));
+    for (const m of (S().members || []).concat(S().guests || [])) {
       const devs = c.devices.filter(d => d.member === m.id);
       let seen = 0, via = '';
       for (const d of devs) { const l = live.get(d.mac); if (l && l.seen > seen) { seen = l.seen; via = 'bt'; } }
@@ -133,6 +134,7 @@ function createPresence({ store, broadcast, lanSeen, audio = () => ({}) }) {
       const prev = homeSince[m.id];
       if (!prev || prev.home !== home) homeSince[m.id] = { home, since: prev ? now : (home ? seen : now) };
       out[m.id] = { home, tracked, since: homeSince[m.id].since, via, seen };
+      if (guests.has(m.id)) out[m.id].guest = true;
     }
     return out;
   }
@@ -141,9 +143,10 @@ function createPresence({ store, broadcast, lanSeen, audio = () => ({}) }) {
   let prevHome = null;
   function snapshot() {
     const c = cfg(), members = computeHome();
-    const trackedAny = Object.values(members).some(x => x.tracked);
+    const fam = Object.values(members).filter(x => !x.guest); // los invitados no cuentan para «nadie en casa»
+    const trackedAny = fam.some(x => x.tracked);
     const devices = c.devices.map(d => { const l = live.get(d.mac) || {}; return { id: d.id, mac: d.mac, label: d.label, member: d.member, seen: l.seen || 0, ok: !!l.ok }; });
-    return { enabled: c.enabled, available, error: lastError, method, scanning, members, anyone: !trackedAny || Object.values(members).some(x => x.home), trackedAny, devices, lastScan };
+    return { enabled: c.enabled, available, error: lastError, method, scanning, members, anyone: !trackedAny || fam.some(x => x.home), trackedAny, devices, lastScan };
   }
 
   function publish(force) {
@@ -152,7 +155,7 @@ function createPresence({ store, broadcast, lanSeen, audio = () => ({}) }) {
     // Llegadas: para saludar en la pantalla
     if (prevHome && p.enabled) {
       const arrived = Object.entries(p.members).filter(([k, v]) => v.home && prevHome[k] === false).map(([k]) => k);
-      if (arrived.length) broadcast({ t: 'arrived', members: arrived, wasEmpty: !Object.values(prevHome).some(Boolean) });
+      if (arrived.length) broadcast({ t: 'arrived', members: arrived, guests: arrived.filter(k => p.members[k].guest), wasEmpty: !Object.values(prevHome).some(Boolean) });
       const left = Object.entries(p.members).filter(([k, v]) => !v.home && prevHome[k] === true).map(([k]) => k);
       if (left.length) broadcast({ t: 'left', members: left, nobody: !Object.values(p.members).some(v => v.home) });
     }

@@ -216,6 +216,19 @@ ayuntamiento se puede añadir con el tipo Festivo. Esos días salen en rojo en e
 Inicio, y el móvil avisa la tarde antes. En los calendarios de festivos se ocultan las «celebraciones» (San Valentín,
 el cambio de hora…); se puede desactivar en cada uno.
 
+### Invitados
+
+Para quien viene a menudo (abuelos, la canguro…): *Más → Ajustes → 👋 Invitados*. Se vincula su móvil en
+*¿Quién está en casa?* y, cuando llega, la pantalla le saluda («¡Bienvenida, Abuela Carmen!») y a la familia le llega
+«🏡 Ha llegado 👵 Abuela Carmen» (cada móvil puede quitarlo en *Avisos al móvil*). Los invitados no salen en la familia,
+no se les asignan eventos ni tareas, no pueden elegirse como perfil en el mando y no cuentan para «nadie en casa».
+
+### PIN de cada perfil
+
+En tu perfil (toca tu foto arriba a la derecha) → «🔓 Poner PIN a mi perfil» (4 a 8 números). Desde entonces, para elegir
+tu perfil en cualquier móvil hay que escribirlo; en tu móvil se recuerda hasta que cambies de persona. El PIN se guarda
+cifrado en la Raspberry y nunca se envía a los móviles. Si se olvida, para cambiarlo o quitarlo sirve el PIN de la familia.
+
 ### Herramientas de casa
 
 En el mando, *Más → 🧰 Herramientas de casa*. Cada herramienta es una lista que se puede añadir, editar, compartir

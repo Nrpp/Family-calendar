@@ -94,6 +94,10 @@ function tokenOf(req, url) {
   return url.searchParams.get('token') || parseCookies(req).fc_token || (req.headers.authorization || '').replace(/^Bearer /, '');
 }
 
+// PIN de perfil (cifrado con sal; nunca sale del servidor)
+const pinFails = new Map();
+function hashPin(pin) { const salt = crypto.randomBytes(12).toString('hex'); return { salt, hash: crypto.scryptSync(String(pin), salt, 32).toString('hex') }; }
+function checkPin(rec, pin) { if (!rec || !/^\d{4,8}$/.test(String(pin || ''))) return false; const h = crypto.scryptSync(String(pin), rec.salt, 32); return crypto.timingSafeEqual(h, Buffer.from(rec.hash, 'hex')); }
 function FC_ymd() { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
 function FC_familyTitle() { const st = S().settings || {}; const sur = String(st.familySurname || '').trim(); return sur ? 'Familia ' + sur : (st.familyName || 'Familia'); }
 function isAuthed(req, url) {
@@ -324,9 +328,42 @@ async function handleApi(req, res, url) {
     })).sort((a, b) => (b.lastSeen || b.created) - (a.lastSeen || a.created));
     return send(res, 200, { devices, log: (store.secrets.log || []).slice(-150).reverse() });
   }
+  // PIN de perfil: elegir un perfil con PIN pide ese PIN; se recuerda en ese móvil hasta cambiar de persona
+  if (p === '/api/profile/unlock' && req.method === 'POST') {
+    const body = await readBody(req).catch(() => ({}));
+    const ip = clientIp(req), f = pinFails.get(ip) || { n: 0, t: Date.now() };
+    if (Date.now() - f.t > 10 * 60e3) { f.n = 0; f.t = Date.now(); }
+    if (f.n >= 6) return send(res, 429, { error: 'Demasiados intentos. Espera unos minutos.' });
+    const id = String(body.member || ''), rec = (store.secrets.memberPins || {})[id];
+    if (rec && !checkPin(rec, body.pin)) { f.n++; pinFails.set(ip, f); audit('profile-pin-fail', req, { member: id }); return send(res, 401, { error: 'PIN incorrecto' }); }
+    pinFails.delete(ip);
+    const meta = store.secrets.tokens[tokenOf(req, url)];
+    if (meta) { meta.meOk = id; store.save(); }
+    return send(res, 200, { ok: true });
+  }
+  if (p === '/api/profile/pin' && req.method === 'POST') {
+    const body = await readBody(req).catch(() => ({}));
+    const id = String(body.member || ''), pins = store.secrets.memberPins = store.secrets.memberPins || {}, meta = store.secrets.tokens[tokenOf(req, url)];
+    if (!(S().members || []).some(m => m.id === id)) return send(res, 404, { error: 'No existe' });
+    // Para cambiarlo o quitarlo: el PIN actual o el PIN de la familia (por si se olvida)
+    if (pins[id] && !checkPin(pins[id], body.old) && String(body.old || '') !== String(S().settings.pin)) return send(res, 401, { error: 'El PIN actual no es correcto' });
+    if (!pins[id] && meta && meta.member && meta.member !== id) return send(res, 403, { error: 'Solo puedes poner PIN a tu perfil' });
+    if (body.remove) { delete pins[id]; audit('profile-pin-removed', req, { member: id }); }
+    else {
+      const pin = String(body.pin || '');
+      if (!/^\d{4,8}$/.test(pin)) return send(res, 400, { error: 'El PIN tiene que ser de 4 a 8 números' });
+      pins[id] = hashPin(pin); audit('profile-pin-set', req, { member: id });
+      if (meta) meta.meOk = id;
+    }
+    store.saveNow(); broadcastCol('members');
+    return send(res, 200, { ok: true });
+  }
   if (p === '/api/devices/me' && req.method === 'POST') {
     const body = await readBody(req).catch(() => ({}));
     const tk = tokenOf(req, url), meta = store.secrets.tokens[tk];
+    const want = String(body.member || '');
+    if (meta && want && (store.secrets.memberPins || {})[want] && meta.meOk !== want) return send(res, 403, { error: 'Ese perfil tiene PIN', locked: true });
+    if (meta && meta.meOk && meta.meOk !== want) delete meta.meOk; // al cambiar de persona se vuelve a pedir
     if (meta && meta.member !== body.member) { meta.member = String(body.member || '').slice(0, 40) || undefined; store.save(); }
     if (meta) notifier.setMember(devId(tk), meta.member);
     return send(res, 200, { ok: true });
@@ -638,7 +675,9 @@ function onArrived(m) {
   greetStops.set(k, Date.now() + 15 * 60e3);
   for (const [x, t] of greetStops) if (t < Date.now()) greetStops.delete(x);
   if ((S().settings.presence || {}).greetPush === false && !m.test) return;
-  notifier.arrived(m.members || [], k, { test: !!m.test }).catch(() => {});
+  const guests = new Set((S().guests || []).map(g => g.id));
+  notifier.arrived((m.members || []).filter(id => !guests.has(id)), k, { test: !!m.test }).catch(() => {});
+  notifier.guestArrived((m.members || []).filter(id => guests.has(id)), k).catch(() => {});
 }
 const presence = createPresence({ store, broadcast: m => { broadcast(m); if (m.t === 'arrived') onArrived(m); }, lanSeen: id => lanSeenAt[id] || 0, audio: () => speaker.snapshot() });
 

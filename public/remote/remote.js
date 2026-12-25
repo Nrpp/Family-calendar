@@ -239,7 +239,7 @@
   function whoAmI() {
     const st = S();
     $('#page').innerHTML = html`<section class="sec glass"><h2>¿Quién eres? 👋</h2><p class="muted" style="margin:0">Así sabremos quién escribe notas, vota o hace tareas.</p>
-      <div class="who-grid">${(st.members || []).map(m => html`<button class="glass press" data-me="${m.id}">${avatar(m, 'lg')}${m.name}</button>`)}
+      <div class="who-grid">${(st.members || []).map(m => html`<button class="glass press" data-me="${m.id}">${avatar(m, 'lg')}${m.name}${m.locked ? ' 🔒' : ''}</button>`)}
       <button class="glass press" data-act="member-new"><span class="avatar lg" style="--c:#555">＋</span>Añadir</button></div></section>`.s;
   }
 
@@ -703,7 +703,7 @@
       if (c.enabled && p.available === false) warn = html`<div class="pwarn">⚠️ <b>La Raspberry no puede usar el Bluetooth.</b> ${p.error || ''}<br>En la Raspberry ejecuta una vez: <code>bash scripts/bluetooth.sh</code></div>`;
       const wiz = pw.step ? wizard(st, p) : '';
       const devs = c.devices.map(d => {
-        const m = mem(d.member), l = (p.devices || []).find(x => x.id === d.id) || {};
+        const m = FC.person(d.member), l = (p.devices || []).find(x => x.id === d.id) || {};
         const state = l.seen ? (l.ok ? '🟢 Responde · visto ' + FC.ago(l.seen) : '⚪ No responde ahora · visto ' + FC.ago(l.seen)) : '⏳ Esperando la primera respuesta…';
         return html`<div class="item"><span class="dev-ic">📱</span><span class="grow"><span class="t">${m ? m.emoji + ' ' + m.name : 'Sin persona'} · ${d.label}</span><br><small>${state}</small><br><small class="muted">${d.mac}</small></span>
           <div class="acts"><button data-ptest="${d.mac}" title="Probar">📡</button><button data-pdel="${d.id}" title="Quitar">✕</button></div></div>`;
@@ -757,6 +757,7 @@
           ${pushSt.on ? '' : html`<small class="muted">Activa los avisos para elegir.</small>`}
           ${tgl('rain', p.rain !== false, '☔ Si va a llover o nevar', `Cada mañana a las ${s.rainTime || '07:30'}, solo si hace falta paraguas`)}
           ${tgl('announce', p.announce !== false, '📣 Avisos de casa', '«¡A cenar!», «Salimos en 5 min»…')}
+          ${tgl('guests', p.guests !== false, '👋 Llegan invitados', '«Ha llegado la abuela Carmen»')}
           ${tgl('house', p.house !== false, '🧰 Cosas de casa', 'Lo que caduca o vence, medicinas, recordatorios, basura')}
           ${tgl('summary', p.summary !== false, '☀️ Resumen del día', 'Si está activado en Herramientas de casa')}
           ${tgl('arrive', p.arrive !== false, '🏡 Al llegar a casa', '«¡Bienvenida, Ana!» con un botón para parar el aviso de la pantalla')}
@@ -858,6 +859,11 @@
           ${s.familySurname ? '' : html`<label class="field">Nombre de la familia<input type="text" value="${s.familyName}" data-set="familyName"></label>`}
           ${(st.members || []).map(m => html`<div class="item">${avatar(m)}<span class="grow"><span class="t">${m.name}</span><br><small>${m.birthday ? '🎂 ' + fmt(parseLocal(m.birthday), { day: 'numeric', month: 'long' }) : 'Sin cumpleaños'}</small></span><div class="acts"><button data-editmember="${m.id}">✎</button></div></div>`)}
           <button class="btn glass press" data-act="member-new">＋ Añadir persona</button></section>
+        <section class="sec glass"><header><h2>👋 Invitados</h2></header>
+          <p class="muted" style="margin:0">Personas que vienen a menudo (abuelos, la canguro…). La Raspberry detecta su móvil y avisa cuando llegan, pero no salen en la familia ni pueden usar el mando.</p>
+          ${(st.guests || []).map(g => { const pr = FC.presence && FC.presence.members && FC.presence.members[g.id]; const devs = ((st.settings.presence || {}).devices || []).filter(d => d.member === g.id).length;
+            return html`<div class="item">${avatar(g)}<span class="grow"><span class="t">${g.name}</span>${pr && pr.home ? ' 🏠' : ''}<br><small>${g.note ? g.note + ' · ' : ''}${devs ? '📡 móvil detectado' : 'Sin móvil: añádelo en «¿Quién está en casa?»'}</small></span><div class="acts"><button data-editguest="${g.id}">✎</button></div></div>`; })}
+          <button class="btn glass press" data-editguest="">＋ Añadir invitado</button></section>
         <section class="sec glass"><header><h2>🎨 Aspecto</h2></header>
           <label class="field">Fondo<select data-set="theme">${themes.map(([k, l]) => html`<option value="${k}" ${s.theme === k ? 'selected' : ''}>${l}</option>`)}</select></label>
           <label class="field">Calidad del vidrio en la pantalla<select data-set="quality">${[['auto', 'Automática'], ['lite', 'Ligera (Raspberry Pi 3)'], ['balanced', 'Equilibrada (desenfoque real)'], ['ultra', 'Ultra (refracción líquida)']].map(([k, l]) => html`<option value="${k}" ${s.quality === k ? 'selected' : ''}>${l}</option>`)}</select></label>
@@ -1327,6 +1333,7 @@
         <div class="ini-now ${mine ? '' : 'bad'}"><b>${mine || own}</b><span>${mine ? html`Un evento «<b>${mine}-Dentista</b>» será tuyo y se verá como «Dentista»` : html`La «${own}» la comparte ${(owner(own) || {}).name || 'otra persona'}: elige otra para que funcione`}</span></div>
         <div class="ini-grid">${letters.map(L => { const o = owner(L), on = L === own; return html`<button type="button" class="ini ${on ? 'on' : ''} ${o ? 'taken' : ''}" data-ini="${L}" title="${o ? 'La usa ' + o.name : ''}">${L}${o ? html`<i>${o.emoji}</i>` : ''}</button>`; })}</div>
         ${cur.initial ? html`<button type="button" class="btn sm glass press" data-ini="">Volver a la primera letra de mi nombre (${firstLetter(cur)})</button>` : ''}
+        <button type="button" class="btn glass press block" data-prof="pin">${cur.locked ? '🔒 PIN del perfil: activado (cambiar o quitar)' : '🔓 Poner PIN a mi perfil'}</button>
         <button type="button" class="btn glass press block" data-prof="edit">✏️ Editar mi perfil (nombre, emoji, color, cumpleaños)</button>
         <button type="button" class="btn glass press block" data-prof="switch">🔄 Cambiar de persona</button>
         <button type="button" class="btn glass press block" data-close>Cerrar</button>`.s;
@@ -1338,6 +1345,7 @@
         if (g) { FC.update('members', m.id, { gender: g.dataset.gender }); FC.play('pop'); setTimeout(() => draw(host), 120); toast(`Te dirá «¡${FC.welcomeWord([{ gender: g.dataset.gender }])}, ${cur0().name}!» 👋`); return; }
         const b = e.target.closest('[data-ini],[data-prof]'); if (!b) return;
         if (b.dataset.prof === 'edit') { close(); memberSheet(mem(m.id)); return; }
+        if (b.dataset.prof === 'pin') { profilePinSheet(mem(m.id), () => draw(host)); return; }
         if (b.dataset.prof === 'photo') { pickPhoto(m.id, () => draw(host)); return; }
         if (b.dataset.prof === 'nophoto') { FC.update('members', m.id, { photo: '' }); toast('Foto quitada'); setTimeout(() => draw(host), 120); return; }
         if (b.dataset.prof === 'switch') { close(); me = ''; localStorage.removeItem('fc_me'); render(); return; }
@@ -1360,6 +1368,34 @@
     const others = (S().members || []).filter(x => x.id !== m.id && (x.initial || x.name.normalize('NFD').replace(/[^A-Za-z]/g, '').charAt(0)).toUpperCase() === mine).map(x => x.name);
     return html`<div class="pwarn">⚠️ La «${mine}» también es de ${others.join(' y ')}: ponle otra letra a alguno para que «${mine}-…» funcione.</div>`;
   }
+
+  function guestSheet(g) {
+    const isNew = !g;
+    g = g || { name: '', emoji: '👵', color: '#c9a7ff', gender: '', note: '' };
+    const EMO = ['👵', '👴', '🧓', '👩', '👨', '🧑‍🍼', '👩‍🦳', '👨‍🦳', '🧑', '🐶', '🙂', '⭐'];
+    sheet(html`<h2>${isNew ? 'Nuevo invitado' : 'Editar ' + g.name}</h2><form class="col">
+      <input name="name" type="text" value="${g.name}" placeholder="Nombre (ej: Abuela Carmen)" required maxlength="24">
+      <div class="emojis">${EMO.map(e => html`<button type="button" class="${g.emoji === e ? 'on' : ''}" data-emo="${e}">${e}</button>`)}</div><input name="emoji" type="text" value="${g.emoji}" maxlength="4">
+      <label class="field">Color<input name="color" type="color" value="${g.color}" style="height:3rem;padding:.3rem"></label>
+      <div class="tag">Saludo</div><div class="mchips">${[['m', '«Bienvenido»'], ['f', '«Bienvenida»'], ['', '«Bienvenido/a»']].map(([k, l]) => html`<label class="mchip"><input type="radio" name="gender" value="${k}" ${(g.gender || '') === k ? 'checked' : ''}><span>${l}</span></label>`)}</div>
+      <label class="field">Nota<input name="note" type="text" value="${g.note || ''}" placeholder="Viene los martes y jueves" maxlength="60"></label>
+      <button class="btn glass press primary block">${isNew ? 'Añadir' : 'Guardar'}</button>
+      ${isNew ? '' : html`<button type="button" class="btn glass press block" data-gdetect="1">📡 Detectar su móvil</button><button type="button" class="btn glass press danger block" data-gdel="1">Eliminar invitado</button>`}
+      <button type="button" class="btn glass press block" data-close>Cancelar</button></form>`,
+    fd => {
+      const item = { name: fd.get('name').trim(), emoji: fd.get('emoji').trim() || '🙂', color: fd.get('color'), gender: ['m', 'f'].includes(fd.get('gender')) ? fd.get('gender') : '', note: (fd.get('note') || '').trim() };
+      if (isNew) { FC.add('guests', item); toast(`${item.emoji} ${item.name} añadido. Ahora detecta su móvil en «¿Quién está en casa?»`); }
+      else FC.update('guests', g.id, item);
+    },
+    (host, close) => {
+      host.addEventListener('click', e => {
+        const b = e.target.closest('[data-emo]'); if (b) { $('[name=emoji]', host).value = b.dataset.emo; $$('[data-emo]', host).forEach(x => x.classList.toggle('on', x === b)); }
+        if (e.target.closest('[data-gdel]') && confirm(`¿Eliminar a ${g.name}?`)) { const devs = ((S().settings.presence || {}).devices || []).filter(d => d.member === g.id); devs.forEach(d => FC.act('presenceRemove', { id: d.id })); FC.remove('guests', g.id); close(); }
+        if (e.target.closest('[data-gdetect]')) { close(); tab = 'mas'; sub.mas = 'presencia'; render(); }
+      });
+    });
+  }
+  document.addEventListener('click', e => { const b = e.target.closest('[data-editguest]'); if (!b) return; guestSheet(b.dataset.editguest ? FC.guest(b.dataset.editguest) : null); });
 
   function memberSheet(m) {
     const isNew = !m;
@@ -1513,7 +1549,42 @@
   const fmtDate = ts => ts ? new Date(ts).toLocaleString('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—';
   // El servidor apunta quién usa cada móvil para que la lista sea fácil de leer
   let reportedMe = '';
-  function reportMe() { if (me && me !== reportedMe && meM()) { reportedMe = me; api('/api/devices/me', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ member: me }) }).catch(() => { reportedMe = ''; }); } }
+  function reportMe() { if (me && me !== reportedMe && meM()) { reportedMe = me; api('/api/devices/me', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ member: me }) }).catch(e => { reportedMe = ''; if (/PIN/.test(e.message)) { const id = me; me = ''; localStorage.removeItem('fc_me'); render(); chooseMe(id); } }); } }
+  // Elegir perfil: si tiene PIN, se pide
+  function askPin(title, sub, cb) {
+    sheet(html`<h2>${title}</h2>${sub ? html`<p class="muted" style="margin:0">${sub}</p>` : ''}<form class="col"><input name="pin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="8" autocomplete="off" placeholder="PIN" class="pin-in" required>
+      <div class="pin-err pwarn hidden"></div><button class="btn glass press primary block">Aceptar</button><button type="button" class="btn glass press block" data-close>Cancelar</button></form>`,
+    (fd, form, host) => { const err = $('.pin-err', host); cb(String(fd.get('pin') || '').trim(), msg => { err.textContent = '⚠️ ' + msg; err.classList.remove('hidden'); const i = $('[name=pin]', host); i.value = ''; i.focus(); }, () => host.remove()); return false; });
+  }
+  function chooseMe(id) {
+    const m = mem(id); if (!m) return;
+    const go = () => { me = id; reportedMe = ''; localStorage.setItem('fc_me', me); render(); };
+    if (!m.locked || id === me) return go();
+    askPin(`🔒 Perfil de ${m.name}`, 'Escribe el PIN de este perfil.', (pin, bad, close) => {
+      api('/api/profile/unlock', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ member: id, pin }) })
+        .then(() => { close(); go(); toast(`Hola, ${m.name} 👋`); }).catch(e => bad(e.message));
+    });
+  }
+  function profilePinSheet(m, after) {
+    const has = !!m.locked;
+    const set = (old) => askPin(has ? '🔒 PIN nuevo' : '🔒 Poner PIN a mi perfil', 'De 4 a 8 números. Se pedirá al elegir tu perfil en cualquier móvil.', (pin, bad, close) => {
+      if (!/^\d{4,8}$/.test(pin)) return bad('Tienen que ser de 4 a 8 números');
+      api('/api/profile/pin', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ member: m.id, pin, old }) })
+        .then(() => { close(); toast('PIN guardado 🔒'); after && setTimeout(after, 200); }).catch(e => bad(e.message));
+    });
+    if (!has) return set('');
+    sheet(html`<h2>🔒 PIN de tu perfil</h2><p class="muted" style="margin:0">Tu perfil tiene PIN. ¿Qué quieres hacer?</p>
+      <button class="btn glass press block" data-pp="change">✏️ Cambiar el PIN</button><button class="btn glass press danger block" data-pp="remove">🔓 Quitar el PIN</button><button class="btn glass press block" data-close>Cancelar</button>`, null, (host, close) => {
+      host.addEventListener('click', e => {
+        const b = e.target.closest('[data-pp]'); if (!b) return; close();
+        askPin('PIN actual', '¿Lo has olvidado? Sirve también el PIN de la familia (el de la pantalla).', (old, bad, close2) => {
+          if (b.dataset.pp === 'change') { close2(); return set(old); }
+          api('/api/profile/pin', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ member: m.id, old, remove: true }) })
+            .then(() => { close2(); toast('PIN quitado 🔓'); after && setTimeout(after, 200); }).catch(e => bad(e.message));
+        });
+      });
+    });
+  }
   FC.on('revoked', () => { localStorage.removeItem('fc_token'); FC.token = ''; location.reload(); });
 
   // Carpeta de fotos del USB
@@ -1532,10 +1603,10 @@
     const dots = html`<div class="wz-dots">${[1, 2, 3].map(i => html`<i class="${pw.step >= i ? 'on' : ''}"></i>`)}</div>`;
     const head = (t) => html`<header><h2>${t}</h2><button class="btn sm glass press" data-act="pw-cancel">Cancelar</button></header>${dots}`;
     if (pw.step === 1) return html`<section class="sec glass wz">${head('1 · ¿De quién es el móvil?')}
-      <div class="wz-people">${(st.members || []).map(m => html`<button class="wz-person press" style="--c:${safeColor(m.color)}" data-pwmember="${m.id}">${avatar(m)}<b>${m.name}</b></button>`)}</div></section>`;
+      <div class="wz-people">${(st.members || []).map(m => html`<button class="wz-person press" style="--c:${safeColor(m.color)}" data-pwmember="${m.id}">${avatar(m)}<b>${m.name}</b></button>`)}${(st.guests || []).map(m => html`<button class="wz-person press" style="--c:${safeColor(m.color)}" data-pwmember="${m.id}">${avatar(m)}<b>${m.name}</b><small>invitado</small></button>`)}</div></section>`;
     if (pw.step === 2) {
       const scanning = p.scanning, found = (p.lastScan || []).filter(d => !d.known);
-      return html`<section class="sec glass wz">${head('2 · Busca el móvil de ' + (mem(pw.member) || {}).name)}
+      return html`<section class="sec glass wz">${head('2 · Busca el móvil de ' + (FC.person(pw.member) || {}).name)}
         <div class="seg"><button class="${pw.os === 'ios' ? 'on' : ''}" data-pwos="ios"> iPhone</button><button class="${pw.os === 'android' ? 'on' : ''}" data-pwos="android">🤖 Android</button></div>
         <ol class="steps">${pw.os === 'ios'
           ? html`<li>Abre <b>Ajustes → Bluetooth</b> y déjalo encendido</li><li><b>Quédate en esa pantalla</b> (así el iPhone se deja ver)</li><li>Pulsa «Buscar» aquí abajo</li>`
@@ -1550,7 +1621,7 @@
           <form class="quick-add" data-form="pwmanual"><input name="mac" placeholder="A4:C3:F0:12:34:56" autocapitalize="characters" autocomplete="off" required><button class="btn glass press">OK</button></form></details></section>`;
     }
     if (pw.step === 3) return html`<section class="sec glass wz">${head('3 · ¡Casi listo!')}
-      <div class="wz-done"><div class="wz-big">📱✨</div><p>Vas a vincular <b>${pw.pick.name || pw.pick.mac}</b> a <b>${(mem(pw.member) || {}).name}</b>.</p></div>
+      <div class="wz-done"><div class="wz-big">📱✨</div><p>Vas a vincular <b>${pw.pick.name || pw.pick.mac}</b> a <b>${(FC.person(pw.member) || {}).name}</b>.</p></div>
       <form class="col" data-form="pwsave"><label class="field">Nombre para reconocerlo<input name="label" value="${pw.pick.name || 'Móvil'}" maxlength="40"></label>
       <button class="btn glass press primary block">✅ Vincular</button></form>
       <small class="muted">Ya puedes salir de la pantalla de Bluetooth del móvil: basta con tener el Bluetooth encendido.</small></section>`;
@@ -1696,7 +1767,7 @@
     if (!t) return;
     const d = t.dataset, st = S();
     if (d.tab) { tab = d.tab; localStorage.setItem('fc_tab', tab); if (tab === 'mas') sub.mas = ''; $('#page').scrollTop = 0; render(); }
-    else if (d.me) { me = d.me; localStorage.setItem('fc_me', me); render(); }
+    else if (d.me) chooseMe(d.me);
     else if (d.nav) { sendNav({ view: d.nav }); FC.play('pop'); }
     else if (d.cal !== undefined) sendNav({ view: 'calendar', dir: +d.cal });
     else if (d.calmode) sendNav({ calMode: d.calmode });

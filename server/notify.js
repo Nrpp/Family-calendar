@@ -39,7 +39,7 @@ function createNotifier({ store, getWeather, log = () => {}, onAlert = () => {} 
     return /^https:\/\//.test(u) ? u : 'mailto:avisos@calendario-familiar.invalid';
   }
 
-  const DEFAULT_PREFS = { rain: true, announce: true, arrive: true, house: true, summary: true, others: false, types: {} };
+  const DEFAULT_PREFS = { rain: true, announce: true, arrive: true, guests: true, house: true, summary: true, others: false, types: {} };
 
   function subscribe(sub, { dev, member, ua, prefs }) {
     if (!sub || typeof sub.endpoint !== 'string' || !/^https:\/\//.test(sub.endpoint) || !sub.keys || !sub.keys.p256dh || !sub.keys.auth) throw new Error('Suscripción no válida');
@@ -56,7 +56,7 @@ function createNotifier({ store, getWeather, log = () => {}, onAlert = () => {} 
   function cleanPrefs(p) {
     const types = {};
     for (const [k, v] of Object.entries(p.types || {})) if (/^[\w-]{1,20}$/.test(k)) types[k] = !!v;
-    return { rain: p.rain !== false, announce: p.announce !== false, arrive: p.arrive !== false, house: p.house !== false, summary: p.summary !== false, others: !!p.others, types };
+    return { rain: p.rain !== false, announce: p.announce !== false, arrive: p.arrive !== false, guests: p.guests !== false, house: p.house !== false, summary: p.summary !== false, others: !!p.others, types };
   }
   function findByDev(dev) { return subs().filter(s => s.dev === dev); }
   function unsubscribe(endpoint) {
@@ -248,11 +248,19 @@ function createNotifier({ store, getWeather, log = () => {}, onAlert = () => {} 
       return sendTo(list, { title: `🏡 ¡${FC.welcomeWord([m])}, ${m.name}!`, body: (test ? '(Prueba) ' : '') + 'Toca para parar el aviso de la pantalla', tag: 'arrive', urgency: 'high', ttl: 180, kind: 'arrive', stop: stopKey, actions: [{ action: 'stop', title: '🔕 Parar el aviso' }] });
     }));
   }
+  // Ha llegado un invitado: aviso a la familia (a quien no lo haya quitado)
+  function guestArrived(ids, stopKey) {
+    const gs = (S().guests || []).filter(g => ids.includes(g.id)); if (!gs.length) return 0;
+    const names = gs.map(g => `${g.emoji || '🙂'} ${g.name}`);
+    const who = names.length > 1 ? names.slice(0, -1).join(', ') + ' y ' + names[names.length - 1] : names[0];
+    const list = subs().filter(s => !s.prefs || s.prefs.guests !== false);
+    return sendTo(list, { title: `🏡 ${gs.length > 1 ? 'Han llegado' : 'Ha llegado'} ${who}`, body: 'Está en casa' + (gs.length > 1 ? 'n' : '') + ' · toca para parar el aviso de la pantalla', tag: 'guest', urgency: 'high', ttl: 600, kind: 'arrive', stop: stopKey, actions: [{ action: 'stop', title: '🔕 Parar el aviso' }] });
+  }
   function test(dev) {
     return sendTo(findByDev(dev), { title: '🔔 ¡Funciona!', body: 'Así te llegarán los avisos del calendario familiar.', tag: 'test' });
   }
 
-  return { publicKey: () => vapid().publicKey, arrived, subscribe, unsubscribe, removeDevice, setMember, findByDev, announce, test, tick, cleanPrefs, DEFAULT_PREFS, FC, _checkEvents: checkEvents, _checkHouse: checkHouse, _checkRain: checkRain };
+  return { publicKey: () => vapid().publicKey, arrived, guestArrived, subscribe, unsubscribe, removeDevice, setMember, findByDev, announce, test, tick, cleanPrefs, DEFAULT_PREFS, FC, _checkEvents: checkEvents, _checkHouse: checkHouse, _checkRain: checkRain };
 }
 
 module.exports = { createNotifier };
