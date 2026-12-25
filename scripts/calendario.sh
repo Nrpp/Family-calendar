@@ -73,6 +73,8 @@ status() {
 }
 
 start_all() {
+    # El ahorro de energía del WiFi de la Pi pierde los avisos de red (mDNS) que usa Google Home: se apaga
+    if command -v iw >/dev/null && ip link show wlan0 >/dev/null 2>&1; then sudo -n iw dev wlan0 set power_save off 2>/dev/null || true; fi
     if command -v fc-list >/dev/null && ! fc-list | grep -qi "emoji"; then
       echo "Aviso: falta la fuente de emojis. Instálala con: sudo apt install fonts-noto-color-emoji"
     fi

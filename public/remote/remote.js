@@ -623,6 +623,13 @@
   }
   FC.on('voiceRes', m => { vLast = m; toast(m.ok ? m.text : '🤔 No lo he entendido: «' + m.said + '»', m.ok ? undefined : 'warn'); if (m.ok) FC.play('success'); $$('.vz-box').forEach(f => { const nx = f.nextElementSibling; if (nx && nx.classList.contains('vz-res')) nx.remove(); f.insertAdjacentHTML('afterend', html`<div class="vz-res ${m.ok ? 'ok' : 'bad'}"><small>«${m.said}»</small><b>${m.text}</b></div>`.s); }); });
   FC.on('voice', () => { if (tab === 'mas' && sub.mas === 'voz') schedule(true); });
+  function voiceDiag(v) {
+    const ev = v.events || [], v6 = v.ipv6 || [];
+    return html`<div class="tv-diag"><b>🔎 Qué ha pasado</b>
+      <div>${v6.length ? '🌐 IPv6 de la Raspberry: ' + v6.join(' · ') : '⚠️ La Raspberry tiene el IPv6 apagado y Google Home lo necesita (basta el «local», sin tocar el router).'}</div>
+      ${ev.length ? ev.map(x => html`<div>${hm(new Date(x.ts))} · ${x.text}</div>`) : html`<div class="muted">Aún nada. Empieza a añadirlo en Google Home y mira aquí.</div>`}
+      <small class="muted">Registro completo en la Raspberry: <code>tail -n 120 ~/family-calendar/data/matter/registro.txt</code></small></div>`;
+  }
   function drawVoiceQr() {
     $$('[data-vqr]').forEach(el => { const code = el.dataset.vqr; if (!code || el.dataset.done === code) return; el.dataset.done = code;
       fetch('/api/voiceqr', { headers: { Authorization: 'Bearer ' + FC.token } }).then(r => r.ok ? r.text() : '').then(t => { const i = t.indexOf('<svg'); if (i >= 0) el.innerHTML = t.slice(i).replace(/width="256" height="256"/, 'viewBox="0 0 256 256"'); }).catch(() => {}); });
@@ -694,7 +701,7 @@
             El nombre, el logo y lo demás da igual. Guarda.</li>
           <li>En el móvil, abre <b>Google Home</b> → <b>＋</b> → <i>Dispositivo</i> → <i>Dispositivo Matter</i> (o «Nuevo dispositivo» → «Matter») y escanea este QR, o escribe el código.</li>
           <li>Te avisará de que es un dispositivo «no certificado»: es normal, pulsa <i>Continuar</i>. Ponlo en la habitación donde está la pantalla.</li>
-        </ol><small class="muted">El móvil tiene que estar en la misma WiFi que la Raspberry.</small>`;
+        </ol><small class="muted">El móvil tiene que estar en la misma WiFi que la Raspberry.</small>${voiceDiag(v)}`;
       else gh = html`<div class="vz-ok">✅ Conectado a Google Home${(v.fabrics || []).length > 1 ? ` (${v.fabrics.length} cuentas)` : ''}</div>
         <p class="muted" style="margin:0">Ya puedes decir <b>«Ok Google, enciende ${(btns[0] || { name: 'Calendario' }).name}»</b>.</p>
         <div class="tag">Para decirlo con tus palabras: una rutina</div>

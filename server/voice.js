@@ -83,6 +83,31 @@ function createVoice({ store, dataDir, act, broadcast, log = () => {} }) {
     return true;
   }
 
+  // ---- registro para ver qué pasa al emparejar (data/matter/registro.txt, máx. ~400 KB)
+  const fs = require('fs'), os = require('os');
+  const LOG = path.join(dataDir, 'matter', 'registro.txt');
+  const events = [];
+  const ev = text => { events.push({ ts: Date.now(), text }); if (events.length > 30) events.shift(); };
+  function writeLog(d) {
+    try {
+      fs.mkdirSync(path.dirname(LOG), { recursive: true });
+      const txt = String(d).replace(/\x1b\[[0-9;]*m/g, '');
+      fs.appendFileSync(LOG, txt);
+      if (fs.statSync(LOG).size > 400e3) { const all = fs.readFileSync(LOG, 'utf8'); fs.writeFileSync(LOG, all.slice(-200e3)); }
+      // Momentos clave, en castellano, para enseñarlos en el mando
+      if (/PASE.*(established|success)|Commissioning session|pase.*session/i.test(txt)) ev('📲 El móvil ha conectado con la Raspberry');
+      if (/AddNOC|Added fabric|fabric.*added/i.test(txt)) ev('🔑 Google Home ha dado de alta la Raspberry');
+      if (/CASE.*(established|session)|operational/i.test(txt) && /CASE/i.test(txt)) ev('🏠 El altavoz ha conectado con la Raspberry');
+      if (/fail.?safe.*(expir|timer)|Failsafe.*expired|arm.*fail/i.test(txt)) ev('⏱️ No se completó a tiempo: se cancela el emparejamiento');
+      if (/commissioning.*complete|CommissioningComplete/i.test(txt)) ev('✅ Emparejamiento completado');
+    } catch (e) {}
+  }
+  function ipv6() {
+    const out = [];
+    for (const [name, list] of Object.entries(os.networkInterfaces())) for (const a of list || []) if (a.family === 'IPv6' && !a.internal) out.push(`${name}: ${a.address.startsWith('fe80') ? 'local' : a.address.startsWith('fd') ? 'ULA' : 'global'}`);
+    return [...new Set(out)];
+  }
+
   // ---- Google Home (proceso aparte)
   let child = null, state = { enabled: false, running: false, commissioned: false, fabrics: [], qr: '', manual: '', error: '' }, restartT = 0, fails = 0, stopping = false;
   const publish = () => broadcast({ t: 'voice', s: snapshot() });
@@ -112,15 +137,17 @@ function createVoice({ store, dataDir, act, broadcast, log = () => {} }) {
     const sec = secrets();
     let c;
     try {
-      c = fork(path.join(__dirname, 'voice-matter.js'), [], { cwd: path.join(__dirname, '..'), env: Object.assign({}, process.env, { FC_MATTER_DIR: path.join(dataDir, 'matter') }), stdio: ['ignore', 'ignore', 'pipe', 'ipc'], execArgv: ['--max-old-space-size=160'] });
+      c = fork(path.join(__dirname, 'voice-matter.js'), [], { cwd: path.join(__dirname, '..'), env: Object.assign({}, process.env, { FC_MATTER_DIR: path.join(dataDir, 'matter'), FC_MATTER_LOG: process.env.FC_MATTER_LOG || '1', NO_COLOR: '1', FORCE_COLOR: '0' }), stdio: ['ignore', 'pipe', 'pipe', 'ipc'], execArgv: ['--max-old-space-size=160'] });
     } catch (e) { state.error = 'No se pudo arrancar: ' + e.message; publish(); return; }
     child = c;
     let errTail = '';
-    c.stderr.on('data', d => { errTail = (errTail + d).slice(-600); });
+    c.stderr.on('data', d => { errTail = (errTail + d).slice(-600); writeLog(d); });
+    c.stdout.on('data', writeLog);
+    writeLog(`\n===== ${new Date().toLocaleString('es-ES')} · arranca el puente de Google Home · IPv6: ${ipv6().join(', ') || 'NINGUNA'} =====\n`);
     c.on('message', m => {
       if (!m || c !== child) return;
       if (m.t === 'ready') c.send({ t: 'start', list, cfg: { passcode: sec.passcode, discriminator: sec.discriminator, serial: sec.serial, port: Number(process.env.FC_MATTER_PORT) || 5540 } });
-      else if (m.t === 'state') { fails = 0; Object.assign(state, { running: true, commissioned: m.commissioned, fabrics: m.fabrics || [], qr: m.qr, manual: m.manual, error: '' }); publish(); }
+      else if (m.t === 'state') { if (m.commissioned !== state.commissioned && state.running) ev(m.commissioned ? '🔗 Emparejado' : '❌ Se ha cancelado el emparejamiento'); fails = 0; Object.assign(state, { running: true, commissioned: m.commissioned, fabrics: m.fabrics || [], qr: m.qr, manual: m.manual, error: '' }); publish(); }
       else if (m.t === 'press') { const b = buttons().find(x => x.id === m.id); if (b) { log('Google Home: ' + b.name); run(b, 'Google Home'); } }
       else if (m.t === 'error') { state.error = m.text; state.missing = m.code === 'missing'; publish(); }
     });
@@ -142,7 +169,7 @@ function createVoice({ store, dataDir, act, broadcast, log = () => {} }) {
     if (child) { const c = child; stopping = true; child = null; let ok = false; c.on('exit', () => { if (!ok) { ok = true; done(); } }); try { c.send({ t: 'reset' }); } catch (e) {} setTimeout(() => { try { c.kill('SIGKILL'); } catch (e) {} }, 8000); }
     else done();
   }
-  function snapshot() { return Object.assign({}, state, { enabled: !!cfg().matter }); }
+  function snapshot() { return Object.assign({}, state, { enabled: !!cfg().matter, ipv6: ipv6(), events: events.slice(-8) }); }
 
   const _sim = id => { if (child) try { child.send({ t: 'sim', id }); } catch (e) {} }; // solo pruebas (FC_MATTER_OFFLINE=1)
   return { _sim, parse: said => parse(said, buttons()), describe, run, start, stop, refresh, reset, snapshot, buttons, VIEWS, SCREENS };
