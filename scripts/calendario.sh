@@ -110,7 +110,8 @@ case "${1:-estado}" in
       echo "No encuentro el agente de TRIGGERcmd. Instálalo primero (en triggercmd.com → Instructions → Raspberry Pi) y conéctalo con tu cuenta."; exit 1
     fi
     sudo -n systemctl is-active --quiet triggercmdagent 2>/dev/null || echo "Aviso: el agente no parece estar en marcha (sudo systemctl status triggercmdagent)."
-    r="$(curl -s -m 20 "http://127.0.0.1:${PORT}/api/voice-sync")" || { echo "El calendario no está en marcha. Arráncalo con: bash scripts/calendario.sh iniciar"; exit 1; }
+    r=""; for i in $(seq 1 20); do r="$(curl -s -m 20 "http://127.0.0.1:${PORT}/api/voice-sync")" && break; r=""; [ "$i" = 1 ] && echo "Esperando a que arranque el calendario…"; sleep 3; done
+    [ -n "$r" ] || { echo "El calendario no está en marcha. Arráncalo con: bash scripts/calendario.sh iniciar"; exit 1; }
     node -e 'const s=JSON.parse(process.argv[1]); if (s.error) { console.log("⚠️  " + s.error); process.exit(1); } console.log("✔ " + s.n + " órdenes guardadas en " + s.file + ". En un minuto salen en TRIGGERcmd y en Google Home.")' "$r" ;;
   arranque)
     mode="${2:-}"; what="${3:-todo}"
