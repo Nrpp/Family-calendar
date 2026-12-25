@@ -22,13 +22,15 @@ function run(cmd, args, input) {
 }
 
 function createTriggerCmd({ port, log = () => {}, dirs } = {}) {
-  const DIRS = dirs || ['/root/.TRIGGERcmdData', path.join(os.homedir(), '.TRIGGERcmdData')];
+  // La carpeta buena es la que usa el servicio (ExecStart … daemon.js --run CARPETA); si no, las de siempre
+  const fromService = () => { try { const m = fs.readFileSync('/etc/systemd/system/triggercmdagent.service', 'utf8').match(/--run\s+(\S+)/); return m ? [m[1]] : []; } catch (e) { return []; } };
+  const dirList = () => dirs || [...new Set([...fromService(), path.join(os.homedir(), '.TRIGGERcmdData'), '/root/.TRIGGERcmdData'])];
   const state = { installed: false, file: '', n: 0, error: '', at: 0 };
   const isRoot = typeof process.getuid === 'function' && process.getuid() === 0;
   const direct = f => { try { fs.accessSync(path.dirname(f), fs.constants.W_OK); return true; } catch (e) { return false; } };
 
   async function findDir() {
-    for (const d of DIRS) {
+    for (const d of dirList()) {
       try { if (fs.statSync(d).isDirectory()) return d; } catch (e) {}
       if (!isRoot && d.startsWith('/root/')) { const r = await run('sudo', ['-n', 'test', '-d', d]); if (r.code === 0) return d; }
     }
