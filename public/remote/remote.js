@@ -258,7 +258,6 @@
       const myStatus = (st.statuses || {})[me] || {};
       const myMood = ((st.moods || {})[ymd(new Date())] || {})[me];
       return html`
-      <section class="sec glass vz-quick"><header><h2>🎙️ Dile qué hacer</h2><button class="btn sm glass press" data-vgo="1">Más</button></header>${voiceBox()}</section>
       <section class="sec glass"><header><h2>📺 Pantalla</h2></header>
         <div class="grid4">${views.map(([v, i, l]) => html`<button class="tile glass press" data-nav="${v}"><i>${i}</i>${l}</button>`)}</div>
         <div class="dpad"><button class="btn glass press" data-cal="-1">‹ Anterior</button><button class="btn glass press" data-cal="0">Hoy</button><button class="btn glass press" data-cal="1">Siguiente ›</button></div>
@@ -690,7 +689,9 @@
       else if (!v.commissioned) gh = html`<div class="vz-pair"><div class="vz-qr" data-vqr="${v.qr}"></div>
           <div><div class="tag">Código para emparejar</div><div class="vz-code">${String(v.manual || '').replace(/(\d{4})(\d{3})(\d{4})/, '$1-$2-$3')}</div></div></div>
         <ol class="vz-steps">
-          <li><b>Solo la primera vez:</b> en el ordenador, entra en <b>console.home.google.com</b> con la cuenta de Google de tu Google Home → <i>Crear proyecto</i> → <i>Añadir integración de Matter</i>. Pon cualquier nombre, <b>Vendor ID: 0xFFF1</b> y <b>Product ID: 0x8000</b>, y guarda. Es gratis y no pide tarjeta.</li>
+          <li><b>Solo la primera vez:</b> en el ordenador, entra en <b>console.home.google.com</b> con la cuenta de Google de tu Google Home → <i>Crear proyecto</i> → <i>Añadir integración de Matter</i>. Es gratis y no pide tarjeta. Rellena:
+            <div class="vz-form"><span>Device type</span><b>Outlet (enchufe)</b><span>Test VID</span><b>Sí → 0xFFF1</b><span>Vendor ID (VID)</span><b>0xFFF1</b><span>Product ID (PID)</span><b>0x8000</b></div>
+            El nombre, el logo y lo demás da igual. Guarda.</li>
           <li>En el móvil, abre <b>Google Home</b> → <b>＋</b> → <i>Dispositivo</i> → <i>Dispositivo Matter</i> (o «Nuevo dispositivo» → «Matter») y escanea este QR, o escribe el código.</li>
           <li>Te avisará de que es un dispositivo «no certificado»: es normal, pulsa <i>Continuar</i>. Ponlo en la habitación donde está la pantalla.</li>
         </ol><small class="muted">El móvil tiene que estar en la misma WiFi que la Raspberry.</small>`;

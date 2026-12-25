@@ -218,7 +218,7 @@ el cambio de hora…); se puede desactivar en cada uno.
 
 ### Control por voz (Google Home y el móvil)
 
-*Más → 🎙️ Control por voz* (y el recuadro «Dile qué hacer» del mando).
+*Más → 🎙️ Control por voz* (el recuadro «Desde el móvil» de esa página).
 
 - **Desde el móvil:** toca 🎤 y habla, o escribe: «enséñame el calendario», «pon las fotos», «modo noche»,
   «a comer», «enciende la tele»… y **avisos con cualquier texto**: «manda un aviso: bajad a cenar», «avisa de que
@@ -230,7 +230,7 @@ el cambio de hora…); se puede desactivar en cada uno.
   enséñame el calendario»). Para un aviso con tus palabras, crea una orden de tipo «Aviso» con ese texto.
   Google Home no deja pasar texto libre a un aparato, así que los avisos dictados se hacen desde el móvil.
   - Primera vez (gratis, sin tarjeta): en [console.home.google.com](https://console.home.google.com) crea un proyecto y una
-    integración de Matter con *Vendor ID* `0xFFF1` y *Product ID* `0x8000`, con la misma cuenta de Google que el altavoz.
+    integración de Matter: *Device type* Outlet, *Test VID* 0xFFF1, *Vendor ID* `0xFFF1` y *Product ID* `0x8000`, con la misma cuenta de Google que el altavoz.
   - Luego, en la app Google Home: ＋ → Dispositivo → Matter, y escanea el QR que sale en el mando. Avisará de que es un
     dispositivo «no certificado»: es normal.
   - Va en un proceso aparte (`server/voice-matter.js`, unos 130 MB de RAM, solo si lo activas) y guarda el
