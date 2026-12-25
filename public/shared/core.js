@@ -281,6 +281,19 @@
   const NOTE_COLORS = { yellow: '#ffe066', pink: '#ff9ec7', blue: '#8fd3ff', green: '#9ff0b5', purple: '#cdb4ff', orange: '#ffc078' };
 
   /** Asistente: combina tiempo + agenda + listas para dar avisos útiles. */
+  // Asistente: lo de casa que toca hoy primero y luego los consejos (pantalla y móvil usan la misma lista)
+  function assistantTips(st, weather, now = new Date(), max = 12) {
+    const H = typeof window !== 'undefined' && window.FCH, out = [];
+    const mname = id => ((st.members || []).find(m => m.id === id) || {}).name || '';
+    if (H) {
+      const bins = H.binsToday(st); if (bins.length && now.getHours() >= 14) out.push({ icon: '🗑️', text: raw(html`Esta noche: <b>${bins.map(b => b.text).join(', ')}</b>`.s) });
+      for (const d of H.doses(st).filter(d => !d.taken && d.at < new Date(+now + 3600e3)).slice(0, 3)) out.push({ icon: '💊', text: raw(html`<b>${d.time}</b> · ${d.med.text}${mname(d.med.member) ? ' · ' + mname(d.med.member) : ''}${d.at < now ? ' ⏰' : ''}`.s) });
+      const later = now.getHours() >= 16, day = later ? addDays(startOfDay(now), 1) : now;
+      const sc = H.schoolToday(st, day); if (sc.length) out.push({ icon: '🏫', text: raw(html`${later ? 'Mañana' : 'Hoy'} en el cole: ${sc.map(x => html`<b>${mname(x.member)}</b> ${x.text}`).reduce((a, b) => html`${a} · ${b}`)}`.s) });
+      for (const x of H.dueList(st).slice(0, 5)) out.push({ icon: x.tool.icon, text: raw(html`<b>${x.title}</b> · ${H.dueText(x)}`.s) });
+    }
+    return out.concat(smartTips(st, weather)).slice(0, max);
+  }
   function smartTips(state, weather) {
     const tips = [];
     const now = new Date();
@@ -587,7 +600,7 @@
     SOUND_EVENTS, soundCfg, soundOn, inQuiet, keepAwake, familyTitle, welcomeWord,
     BASE_TYPES, NOTIFY_DEFAULTS, eventTypes, typeOf, typeInfo, notifyRule,
     DAYS, DAYS_SHORT, MONTHS, relDay, inWords, ago, mmss, occurrences, allEvents, eventTitle, wIcon, wText,
-    questionOfDay, quoteOfDay, MOODS, MOOD_LABEL, STATUSES, NOTE_COLORS, smartTips, choreDone, points, streak,
+    questionOfDay, quoteOfDay, MOODS, MOOD_LABEL, STATUSES, NOTE_COLORS, smartTips, assistantTips, choreDone, points, streak,
     play, toast, confetti, dayOfYear
   });
 })();

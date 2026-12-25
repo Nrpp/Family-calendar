@@ -257,7 +257,12 @@
       const views = [['home', '🏠', 'Inicio'], ['calendar', '📅', 'Calendario'], ['board', '🎨', 'Pizarra'], ['notes', '📝', 'Notas'], ['house', '🛒', 'Hogar'], ['family', '💞', 'Familia'], ['photos', '🖼️', 'Fotos'], ['extras', '✨', 'Más']];
       const myStatus = (st.statuses || {})[me] || {};
       const myMood = ((st.moods || {})[ymd(new Date())] || {})[me];
+      const tips = FC.assistantTips(st, FC.weather, new Date());
       return html`
+      ${tips.length ? html`<section class="sec glass asis"><header><h2>🧠 Asistente</h2><span class="chip">${tips.length}</span></header>
+        <div class="asis-list">${tips.map(t => html`<div class="asis-row"><i>${t.icon}</i><span>${t.text}</span></div>`)}</div>
+        <div class="grid3"><button class="btn glass press sm" data-tscroll="-1">▲ Subir</button><button class="btn glass press sm" data-tscroll="0">Arriba</button><button class="btn glass press sm" data-tscroll="1">▼ Bajar</button></div>
+        <small class="muted">Los botones mueven el asistente en la pantalla.</small></section>` : ''}
       <section class="sec glass"><header><h2>📺 Pantalla</h2></header>
         <div class="grid4">${views.map(([v, i, l]) => html`<button class="tile glass press" data-nav="${v}"><i>${i}</i>${l}</button>`)}</div>
         <div class="dpad"><button class="btn glass press" data-cal="-1">‹ Anterior</button><button class="btn glass press" data-cal="0">Hoy</button><button class="btn glass press" data-cal="1">Siguiente ›</button></div>
@@ -673,6 +678,8 @@
   });
   document.addEventListener('change', e => { if (e.target.matches('[data-vmatteroff]') && !e.target.checked) { if (confirm('¿Desconectar Google Home? Las órdenes de voz dejarán de funcionar.')) FC.merge('settings', { voice: { matter: false } }); else e.target.checked = true; } });
   document.addEventListener('submit', e => { const f = e.target.closest('[data-vform]'); if (!f) return; e.preventDefault(); const i = $('[name=vtext]', f); voiceSend(i.value); i.value = ''; i.blur(); });
+
+  document.addEventListener('click', e => { const b = e.target.closest('[data-tscroll]'); if (!b) return; FC.send({ t: 'scroll', target: 'tips', dir: +b.dataset.tscroll }); FC.play('pop'); });
 
   const MAS = [
     { id: 'fotos', icon: '🖼️', label: 'Fotos' }, { id: 'votos', icon: '🗳️', label: 'Votaciones' },

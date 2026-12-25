@@ -85,7 +85,9 @@
     prerenderSoon();
   }
   // Que nada salga cortado: lo que no cabe entero en una tarjeta se esconde y se indica «+N más».
+  let tipsTop = 0;
   function fitCards(root) {
+    root.querySelectorAll('[data-scroll]').forEach(el => { el.scrollTop = tipsTop; markScroll(el); });
     for (const body of root.querySelectorAll('[data-fit]')) {
       body.querySelectorAll('.fit-more').forEach(x => x.remove());
       body.querySelectorAll('[data-fithide]').forEach(x => { x.hidden = false; delete x.dataset.fithide; });
@@ -175,15 +177,7 @@
       const notes = (st.notes || []).filter(n => !n.expires || n.expires >= ymd(now)).slice().sort((a, b) => (b.pinned - a.pinned) || (b.created - a.created)).slice(0, 8);
       const today = ymd(now), tomorrow = ymd(addDays(now, 1));
       const meal = (d, slot) => ((st.meals || []).find(m => m.date === d && m.slot === slot) || {}).text;
-      // Lo de casa que toca hoy va primero en el asistente
-      const H = window.FCH, houseTips = [];
-      if (H) {
-        const bins = H.binsToday(st); if (bins.length && now.getHours() >= 14) houseTips.push({ icon: '🗑️', text: raw(html`Esta noche: <b>${bins.map(b => b.text).join(', ')}</b>`.s) });
-        for (const d of H.doses(st).filter(d => !d.taken && d.at < new Date(+now + 3600e3)).slice(0, 2)) houseTips.push({ icon: '💊', text: raw(html`<b>${d.time}</b> · ${d.med.text}${(mem(d.med.member) || {}).name ? ' · ' + mem(d.med.member).name : ''}${d.at < now ? ' ⏰' : ''}`.s) });
-        const sc = H.schoolToday(st, now.getHours() >= 16 ? addDays(startOfDay(now), 1) : now); if (sc.length) houseTips.push({ icon: '🏫', text: raw(html`${now.getHours() >= 16 ? 'Mañana' : 'Hoy'} en el cole: ${sc.map(x => html`<b>${(mem(x.member) || {}).name || ''}</b> ${x.text}`).reduce((a, b) => html`${a} · ${b}`)}`.s) });
-        for (const x of H.dueList(st).slice(0, 3)) houseTips.push({ icon: x.tool.icon, text: raw(html`<b>${x.title}</b> · ${H.dueText(x)}`.s) });
-      }
-      const tips = houseTips.concat(FC.smartTips(st, FC.weather)).slice(0, 6);
+      const tips = FC.assistantTips(st, FC.weather, now);
       const [quote, author] = FC.quoteOfDay();
       const moods = (st.moods || {})[today] || {};
       const pend = (st.shopping || []).filter(x => !x.done);
@@ -204,9 +198,9 @@
         </div>
         <div class="stack">
         <section class="card glass wx">${weatherCard()}</section>
-        <section class="card glass tips grow"><header><h2>🧠 Asistente</h2></header><div class="body" data-fit>
+        <section class="card glass tips grow"><header><h2>🧠 Asistente</h2>${tips.length > 1 ? html`<span class="chip">${tips.length}</span>` : ''}</header><div class="body tips-scroll" data-scroll="tips">
           ${tips.length ? tips.map(t => html`<div class="tip-row"><i>${t.icon}</i><span>${t.text}</span></div>`) : html`<div class="tip-row"><i>💬</i><span><b>«${quote}»</b> <span class="muted">— ${author}</span></span></div>`}
-        </div></section>
+        </div><span class="tips-arrow up">▲</span><span class="tips-arrow down">▼ más</span></section>
         <section class="card glass menu"><header><h2>🍽️ Menú</h2><span class="chip">🛒 ${pend.length} en la lista</span></header>
           <div class="meal-row">
             <div><span class="tag">🥗 Comida</span><b>${meal(today, 'comida') || '—'}</b></div>
@@ -898,6 +892,20 @@
     else if (m.mode === 'reload') location.reload();
   });
 
+  // Desplazar una tarjeta desde el móvil (de momento, el asistente)
+  function markScroll(el) { if (!el) return; const c = el.closest('.card'); if (!c) return; c.classList.toggle('more-below', el.scrollTop + el.clientHeight < el.scrollHeight - 4); c.classList.toggle('more-above', el.scrollTop > 4); }
+  FC.on('scroll', m => {
+    wake();
+    if (current !== 'home') go('home');
+    setTimeout(() => {
+      const el = $(`[data-scroll="${m.target === 'tips' ? 'tips' : 'tips'}"]`); if (!el) return;
+      const lite = Glass.quality === 'lite';
+      if (m.dir === 0) el.scrollTo({ top: 0, behavior: lite ? 'auto' : 'smooth' });
+      else el.scrollBy({ top: (m.dir > 0 ? 1 : -1) * el.clientHeight * 0.8, behavior: lite ? 'auto' : 'smooth' });
+      setTimeout(() => { tipsTop = el.scrollTop; markScroll(el); }, lite ? 50 : 450);
+      clearTimeout(markScroll.t); markScroll.t = setTimeout(() => { tipsTop = 0; const e2 = $('[data-scroll="tips"]'); if (e2) { e2.scrollTo({ top: 0 }); markScroll(e2); } }, 3 * 60e3); // vuelve arriba solo
+    }, current === 'home' ? 0 : 400);
+  });
   FC.on('nav', m => {
     wake();
     if (m.view) go(m.view);

@@ -742,7 +742,7 @@ const voice = require('./voice').createVoice({ store, dataDir: store.DATA_DIR, b
 // La pantalla de la Raspberry (kiosk) avisa cada 30 s de que sigue viva: lo usa el vigilante de kiosk.sh
 let displayAlive = 0;
 const BOOT = Date.now();
-const RELAY = new Set(['nav', 'screen', 'cursor', 'ping', 'confetti', 'wheel-close', 'say']);
+const RELAY = new Set(['nav', 'scroll', 'screen', 'cursor', 'ping', 'confetti', 'wheel-close', 'say']);
 
 // Aviso en la pantalla (y en la tele y los móviles). Lo usan el mando y el control por voz.
 function doAnnounce(m, fromDev = null) {
