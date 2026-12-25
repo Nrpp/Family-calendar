@@ -216,6 +216,15 @@ ayuntamiento se puede añadir con el tipo Festivo. Esos días salen en rojo en e
 Inicio, y el móvil avisa la tarde antes. En los calendarios de festivos se ocultan las «celebraciones» (San Valentín,
 el cambio de hora…); se puede desactivar en cada uno.
 
+### Pase de fotos fluido en la Raspberry
+
+Las fotos del móvil o del USB (12 Mpx o más) son demasiado grandes para la Pi 3: se quedaba sin memoria de vídeo y
+la pantalla parpadeaba en blanco. Ahora la Raspberry hace **una copia pequeña de cada foto** al tamaño de la pantalla
+(una sola vez, en segundo plano y con prioridad baja; se guardan en `data/cache/fotos`). Para eso usa `libvips-tools`
+(o ImageMagick si ya está), que `calendario.sh actualizar` instala solo. Sin ninguna de las dos, la pantalla las
+achica ella misma (va peor, pero sin parpadeos). Además, durante el pase el calendario de detrás deja de pintarse,
+en la Pi 3 solo hay fundido (sin zoom) y el reloj no lleva desenfoque.
+
 ### Invitados
 
 Para quien viene a menudo (abuelos, la canguro…): *Más → Ajustes → 👋 Invitados*. Se vincula su móvil en

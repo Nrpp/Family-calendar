@@ -264,8 +264,17 @@ html.q-lite .announce .e { animation: none; }
 .wheel-result { font-size: 3rem; font-weight: 800; min-height: 3.6rem; }
 
 .saver { position: fixed; inset: 0; z-index: 6500; background: #000; overflow: hidden; animation: fade 1.2s both; cursor: none; }
-.saver img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity 2s ease; }
-.saver img.on { opacity: 1; animation: kenburns 14s ease-out both; }
+.saver .slide { position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity 1.5s ease; will-change: opacity; }
+.saver .slide.on { opacity: 1; animation: kenburns 14s ease-out both; }
+/* Raspberry: solo fundido (el zoom lento obliga a repintar la foto entera 60 veces por segundo) */
+.saver.lite .slide.on { animation: none; }
+/* Mientras se ven las fotos, el calendario de detrás no se pinta ni se anima */
+body.saving #app { visibility: hidden; }
+body.saving #app * { animation-play-state: paused !important; }
+/* Reloj y pie de foto sin desenfoque (el desenfoque sobre una foto que cambia es carísimo) */
+.saver:not(.nophotos) .sclock, .saver .scap { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; background: rgba(10, 14, 30, .55); color: #fff; }
+.saver:not(.nophotos) .sclock::before, .saver:not(.nophotos) .sclock::after, .saver .scap::before, .saver .scap::after { display: none; }
+.saver:not(.nophotos) .sclock span { color: rgba(255, 255, 255, .75); }
 @keyframes kenburns { from { transform: scale(1.12) translate(1.5%, 1%); } to { transform: scale(1) translate(0, 0); } }
 .saver.nophotos { background: transparent; }
 .saver .sclock { position: absolute; left: 2.6rem; bottom: 2.4rem; padding: 1.2rem 2rem; }

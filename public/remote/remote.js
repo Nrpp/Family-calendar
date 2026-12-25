@@ -814,7 +814,7 @@
             : html`<p class="muted" style="margin:0">${pf.loading ? 'Buscando USB…' : 'No veo ningún USB. Conéctalo a la Raspberry y pulsa «Buscar».'}</p>`}
           <div class="row" style="gap:.5rem"><input type="text" placeholder="/media/pi/USB/Fotos" value="${folder}" data-set="photoFolder"><button class="btn glass press" data-act="pf-scan">🔄 Buscar</button></div>
         </section>
-        <div class="thumbs">${shown.map(p => html`<div class="ph"><img loading="lazy" decoding="async" src="/photos/${p.file}" alt=""><button data-delphoto="${p.id}" data-usb="${p.usb && !p.by ? '1' : ''}">✕</button></div>`)}</div>
+        <div class="thumbs">${shown.map(p => html`<div class="ph"><img loading="lazy" decoding="async" src="/photos/${p.file}?w=800" alt=""><button data-delphoto="${p.id}" data-usb="${p.usb && !p.by ? '1' : ''}">✕</button></div>`)}</div>
         ${ph.length > shown.length ? html`<button class="btn glass press block" data-act="pf-more">Ver más (${ph.length - shown.length})</button>` : ''}`;
     },
     votos() {

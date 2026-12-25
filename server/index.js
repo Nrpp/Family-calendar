@@ -11,6 +11,14 @@ const { WebSocketServer } = require('ws');
 const QRCode = require('qrcode-svg');
 const store = require('./store');
 const usb = require('./usbphotos');
+const resizer = require('./resize').createResizer({ dataDir: store.DATA_DIR, log: m => console.log('   ' + m) });
+// Ruta en disco de una foto de la lista («usb/…» o un archivo de data/photos)
+function photoPath(file) { return String(file).startsWith('usb/') ? usb.resolve(String(file).slice(4)) : path.join(store.PHOTO_DIR, path.basename(String(file))); }
+let warmW = 1920, warmT = 0;
+function warmPhotos(delay = 20e3) {
+  clearTimeout(warmT);
+  warmT = setTimeout(() => resizer.warm(store.publicCol('photos').map(p => photoPath(p.file)).filter(Boolean), warmW).catch(() => {}), delay);
+}
 store.extra.usbPhotos = () => usb.list();
 store.extra.photoFiles = () => new Set(usb.list().map(p => p.file));
 const ics = require('./ics');
@@ -508,6 +516,22 @@ function serveStatic(req, res, url) {
   if (p.startsWith('/photos/')) {
     if (!isAuthed(req, url)) return send(res, 401, 'No autorizado', 'text/plain');
     base = store.PHOTO_DIR; p = p.slice('/photos'.length);
+    // ?w=1280: copia achicada para la pantalla (si no se puede, la original)
+    const w = Number(url.searchParams.get('w'));
+    if (w > 0 && !url.searchParams.has('orig')) {
+      const src = p.startsWith('/usb/') ? usb.resolve(url.pathname.slice('/photos/usb/'.length)) : path.normalize(path.join(store.PHOTO_DIR, p));
+      if (src && (src.startsWith(store.PHOTO_DIR) || p.startsWith('/usb/'))) {
+        if (w > 800 && resizer.pick(w) !== warmW) { warmW = resizer.pick(w); warmPhotos(); } // se preparan las del pase (las miniaturas, al pedirlas)
+        return resizer.make(src, w).then(out => {
+          if (!out) { url.searchParams.set('orig', '1'); return serveStatic(req, res, url); }
+          fs.stat(out, (e, st2) => {
+            if (e) { url.searchParams.set('orig', '1'); return serveStatic(req, res, url); }
+            res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Content-Length': st2.size, 'Cache-Control': 'public, max-age=604800', 'X-Fc-Resized': '1' });
+            fs.createReadStream(out).pipe(res);
+          });
+        });
+      }
+    }
     if (p.startsWith('/usb/')) {
       const f = usb.resolve(url.pathname.slice('/photos/usb/'.length));
       if (!f) return send(res, 404, 'No encontrado', 'text/plain');
@@ -990,7 +1014,8 @@ server.listen(PORT, () => {
   console.log(`   Mando:    ${remoteUrl()}   (PIN: ${S().settings.pin})\n`);
   refreshWeather();
   if ((S().settings.icsFeeds || []).length) refreshIcs();
-  usb.start(S().settings.photoFolder || '', () => broadcastCol('photos')).then(s => {
+  usb.start(S().settings.photoFolder || '', () => { broadcastCol('photos'); warmPhotos(); }).then(s => {
+    warmPhotos(60e3); setTimeout(() => resizer.prune(), 5 * 60e3);
     if (S().settings.photoFolder) console.log(s.ok ? `   Fotos del USB: ${s.count} en ${S().settings.photoFolder}` : `   Fotos del USB: ${s.error}`);
   });
 });

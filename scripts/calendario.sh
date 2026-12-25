@@ -90,6 +90,11 @@ case "${1:-estado}" in
   actualizar)
     echo "Descargando la última versión…"
     (cd "$APP_DIR" && git pull --ff-only) || { echo "No se pudo actualizar (¿sin Internet o cambios locales?). No he tocado nada."; exit 1; }
+    # Herramienta para achicar las fotos del pase (una sola vez)
+    if ! command -v vipsthumbnail >/dev/null && ! command -v convert >/dev/null; then
+      echo "Instalando libvips-tools para que el pase de fotos vaya fluido…"
+      sudo apt-get install -y libvips-tools >/dev/null 2>&1 || { sudo apt-get update >/dev/null 2>&1 && sudo apt-get install -y libvips-tools >/dev/null 2>&1; } || echo "Aviso: no se pudo instalar. Hazlo a mano: sudo apt install libvips-tools"
+    fi
     exec bash "$APP_DIR/scripts/calendario.sh" reiniciar ;;  # con la versión recién descargada del script
   estado)  status ;;
   arranque)

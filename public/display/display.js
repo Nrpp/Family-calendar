@@ -392,7 +392,7 @@
       const ph = (S().photos || []).slice().reverse();
       if (!ph.length) return html`<div class="glass card" style="height:100%;justify-content:center;align-items:center"><div class="big-emoji">🖼️</div><h2>Aún no hay fotos</h2><p class="muted">Súbelas desde el móvil: aparecerán aquí y en el salvapantallas.</p></div>`;
       return html`<div class="col" style="height:100%"><div class="row"><h2 class="grow">🖼️ Álbum familiar</h2>${ph.length > 40 ? html`<span class="muted">40 más recientes de ${ph.length}</span>` : ''}<button class="btn glass press" data-saver="1">▶︎ Pase de fotos</button></div>
-        <div class="photos">${ph.slice(0, 40).map(p => html`<div class="ph"><img loading="lazy" decoding="async" src="/photos/${p.file}" alt="">${p.caption ? html`<span class="glass dark">${p.caption}</span>` : ''}</div>`)}</div></div>`;
+        <div class="photos">${ph.slice(0, 40).map(p => html`<div class="ph"><img loading="lazy" decoding="async" src="/photos/${p.file}?w=800" alt="">${p.caption ? html`<span class="glass dark">${p.caption}</span>` : ''}</div>`)}</div></div>`;
     },
 
     extras() {
@@ -814,28 +814,51 @@
     document.body.appendChild(saverEl);
     $('.sclock span', saverEl).textContent = cap(fmt(new Date(), { weekday: 'long', day: 'numeric', month: 'long' }));
     $('.sclock b', saverEl).textContent = hm(new Date());
-    let i = Math.floor(Math.random() * Math.max(1, photos.length));
-    const next = () => {
-      if (!photos.length) return;
+    document.body.classList.add('saving'); // el calendario de detrás deja de pintarse
+    // Tamaño justo para la pantalla: la Raspberry recibe una copia pequeña en vez de la foto original
+    const W = Math.min(1920, Math.round(Math.max(screen.width, screen.height) * Math.min(devicePixelRatio || 1, Glass.quality === 'lite' ? 1 : 1.5)));
+    const lite = Glass.quality === 'lite' || /arm|aarch/i.test(navigator.platform || '');
+    if (lite) saverEl.classList.add('lite');
+    let i = Math.floor(Math.random() * Math.max(1, photos.length)), busy = false, fails = 0;
+    // Prepara la siguiente foto ya descomprimida (fuera del hilo principal) y luego hace el fundido
+    async function load(p) {
+      const r = await fetch('/photos/' + p.file + (p.file.includes('?') ? '&' : '?') + 'w=' + W, { credentials: 'same-origin', headers: FC.token ? { Authorization: 'Bearer ' + FC.token } : {} });
+      if (!r.ok) throw new Error(r.status);
+      const blob = await r.blob();
+      let bmp;
+      if (r.headers.get('X-Fc-Resized') === '1') bmp = await createImageBitmap(blob);
+      else bmp = await createImageBitmap(blob, { resizeWidth: W, resizeQuality: 'medium' }); // sin copia pequeña: la achica el navegador
+      const cv = document.createElement('canvas');
+      cv.width = bmp.width; cv.height = bmp.height;
+      cv.getContext('2d', { alpha: false }).drawImage(bmp, 0, 0);
+      if (bmp.close) bmp.close();
+      return cv;
+    }
+    const drop = x => { x.width = x.height = 0; x.parentNode && x.parentNode.removeChild(x); };
+    const next = async () => {
+      if (!photos.length || busy || !saverOn) return;
+      busy = true;
       const p = photos[i++ % photos.length];
-      const img = new Image();
-      img.onload = () => {
+      try {
+        const cv = await load(p); fails = 0;
         if (!saverOn) return;
-        $$('img', saverEl).forEach(x => { x.classList.remove('on'); setTimeout(() => x.remove(), 2100); });
-        saverEl.insertBefore(img, saverEl.firstChild);
-        requestAnimationFrame(() => img.classList.add('on'));
+        $$('canvas.slide', saverEl).forEach(x => { x.classList.remove('on'); setTimeout(() => drop(x), 1600); });
+        cv.className = 'slide';
+        saverEl.insertBefore(cv, saverEl.firstChild);
+        requestAnimationFrame(() => requestAnimationFrame(() => cv.classList.add('on')));
         const cap = $('.scap', saverEl);
         cap.textContent = p.caption || ''; cap.classList.toggle('hidden', !p.caption);
-      };
-      img.src = '/photos/' + p.file;
+      } catch (e) { busy = false; if (++fails < 5) setTimeout(next, 500); return; }
+      busy = false;
     };
     next();
-    saverTimer = setInterval(next, 12000);
+    saverTimer = setInterval(next, (S().settings.saverSec || 12) * 1000);
     saverEl.addEventListener('pointerdown', () => wake());
   }
   function stopSaver() {
     saverOn = false; clearInterval(saverTimer);
-    if (saverEl) { saverEl.remove(); saverEl = null; }
+    document.body.classList.remove('saving');
+    if (saverEl) { $$('canvas', saverEl).forEach(x => { x.width = x.height = 0; }); saverEl.parentNode && saverEl.parentNode.removeChild(saverEl); saverEl = null; }
   }
   function inNight() {
     const st = S(); if (!st) return false;
@@ -959,7 +982,7 @@
     if (q !== appliedQuality) { appliedQuality = q; Glass.setQuality(q); unmountBoard(); if (panes.board) panes.board.innerHTML = ''; VIEWS.forEach(v => dirty.add(v.id)); schedule(true); }
     const theme = themeName(st);
     let photo = '';
-    if (theme === 'photo') { const p = (st.photos || []).find(x => x.id === st.settings.wallpaperPhoto) || (st.photos || []).slice(-1)[0]; if (p) photo = '/photos/' + p.file; }
+    if (theme === 'photo') { const p = (st.photos || []).find(x => x.id === st.settings.wallpaperPhoto) || (st.photos || []).slice(-1)[0]; if (p) photo = '/photos/' + p.file + '?w=1920'; }
     const key = theme + '|' + photo;
     if (key !== appliedTheme) { appliedTheme = key; Glass.setWallpaper(theme === 'photo' ? 'aurora' : theme, photo); thumbs.clear(); if (board) { board.redraw(); renderBoardTools(); } }
   }
