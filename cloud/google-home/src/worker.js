@@ -40,6 +40,11 @@ export default {
     const url = new URL(req.url);
     const stub = env.HOUSE.get(env.HOUSE.idFromName('casa'));
     if (url.pathname === '/') return page('<h1>🏠 Calendario familiar</h1><p>Este es el enlace del calendario con Google Home.</p>');
+    if (url.pathname === '/privacidad') return page(`<h1>Política de privacidad</h1><div style="text-align:left;font-size:.95rem;line-height:1.45">
+      <p>«Calendario familiar» es un proyecto privado de una familia para manejar con la voz la pantalla del calendario de su casa. No es un servicio público.</p>
+      <p><b>Qué datos se usan:</b> solo los nombres de las órdenes de voz (por ejemplo «Calendario») y las peticiones de Google Home para activarlas. No se guardan grabaciones, ni datos personales, ni la cuenta de Google.</p>
+      <p><b>Dónde:</b> en Cloudflare (este servicio) y en el calendario de la propia casa. No se comparten con nadie ni se usan para publicidad.</p>
+      <p><b>Cómo borrarlos:</b> desvinculando «Calendario familiar» en la app Google Home, que borra los permisos.</p></div>`);
     if (['/pi', '/auth', '/token', '/fulfillment'].includes(url.pathname)) return stub.fetch(req);
     return new Response('No encontrado', { status: 404 });
   }
