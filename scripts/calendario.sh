@@ -80,6 +80,11 @@ start_all() {
     if ! (cd "$APP_DIR" && node -e "require('ws');require('qrcode-svg');require('web-push')" 2>/dev/null); then
       echo "Instalando librerías nuevas…"; (cd "$APP_DIR" && npm install --omit=dev --no-audit --no-fund)
     fi
+    # Google Home (Matter): opcional y grande; si falla, el resto del calendario funciona igual
+    if ! (cd "$APP_DIR" && node -e "require.resolve('@matter/main')" 2>/dev/null); then
+      echo "Instalando la parte de Google Home (puede tardar unos minutos la primera vez)…"
+      (cd "$APP_DIR" && npm install --omit=dev --no-audit --no-fund) || echo "Aviso: no se pudo instalar la parte de Google Home. El resto funciona igual."
+    fi
     server_start; screen_open
 }
 

@@ -327,7 +327,7 @@ async function handleApi(req, res, url) {
   }
 
   // Desde Internet solo se ofrece el mando: nada que sea propio de la pantalla
-  if (viaProxy(req) && (p === '/api/pairqr' || p === '/api/wifiqr' || p === '/api/export' || p === '/api/import')) return send(res, 403, { error: 'Solo desde casa' });
+  if (viaProxy(req) && (p === '/api/pairqr' || p === '/api/voiceqr' || p === '/api/wifiqr' || p === '/api/export' || p === '/api/import')) return send(res, 403, { error: 'Solo desde casa' });
   if (p === '/api/devices') {
     const mine = tokenOf(req, url);
     const devices = Object.entries(store.secrets.tokens).map(([t, m]) => ({
@@ -450,6 +450,11 @@ async function handleApi(req, res, url) {
   }
   if (p === '/api/info') {
     return send(res, 200, { remoteUrl: remoteUrl(), addresses: lanAddresses(), hostname: os.hostname(), port: PORT, version: require('../package.json').version });
+  }
+  if (p === '/api/voiceqr') {
+    // QR de Matter para añadir la Raspberry en la app Google Home (solo desde casa)
+    const q = voice.snapshot().qr;
+    return q ? send(res, 200, qrSvg(q), 'image/svg+xml') : send(res, 404, { error: 'Google Home no está activado' });
   }
   if (p === '/api/pairqr') {
     // Escanear este QR abre el mando ya emparejado (lleva el PIN). Solo se muestra en la pantalla.
@@ -727,7 +732,23 @@ setInterval(() => {
   }
 }, 30000);
 
+const voice = require('./voice').createVoice({ store, dataDir: store.DATA_DIR, broadcast: m => broadcast(m), log: t => console.log('   ' + t),
+  act: { nav: view => broadcast({ t: 'nav', view }), screen: mode => broadcast({ t: 'screen', mode }), announce: m => doAnnounce(m), tv: x => (x === 'off' ? tv.off() : tv.on()) } });
 const RELAY = new Set(['nav', 'screen', 'cursor', 'ping', 'confetti', 'wheel-close', 'say']);
+
+// Aviso en la pantalla (y en la tele y los móviles). Lo usan el mando y el control por voz.
+function doAnnounce(m, fromDev = null) {
+  const a = { t: 'announce', id: store.uid(), text: String(m.text || '').slice(0, 200), emoji: String(m.emoji || '📣').slice(0, 8), from: m.from || '', rsvp: !!m.rsvp, ts: Date.now(), answers: {}, sound: m.sound === 'bell' ? 'bell' : 'chime' };
+  const num = (v, lo, hi) => v === '' || v == null || isNaN(+v) ? undefined : Math.max(lo, Math.min(hi, Math.round(+v)));
+  const ss = num(m.soundSec, -1, 600), sh = num(m.showSec, 0, 3600);
+  if (ss !== undefined) a.soundSec = ss; if (sh !== undefined) a.showSec = sh;
+  announcements.push(a); if (announcements.length > 20) announcements.shift();
+  a.tv = !!m.tv;
+  broadcast(a);
+  tv.show(a).catch(() => {});
+  notifier.announce(a, fromDev).catch(() => {});
+  return a;
+}
 
 function handleMessage(ws, m) {
   const st = S();
@@ -739,6 +760,7 @@ function handleMessage(ws, m) {
         if (m.patch.location) refreshWeather();
         if (m.patch.icsFeeds) refreshIcs();
         if (m.patch.presence) presence.refresh();
+        if (m.patch.voice) voice.refresh();
         if ('photoFolder' in m.patch) usb.setFolder(m.patch.photoFolder).then(() => { broadcastCol('photos'); broadcast({ t: 'photofolder', status: usb.status() }); });
       }
     }
@@ -820,18 +842,17 @@ function handleAct(ws, m) {
       broadcast({ t: 'confetti', memberId: m.memberId, text: `${mem ? mem.name : ''} canjea ${r.emoji || '🎁'} ${r.title}` });
       return;
     }
-    case 'announce': {
-      const a = { t: 'announce', id: store.uid(), text: String(m.text || '').slice(0, 200), emoji: String(m.emoji || '📣').slice(0, 8), from: m.from || '', rsvp: !!m.rsvp, ts: Date.now(), answers: {}, sound: m.sound === 'bell' ? 'bell' : 'chime' };
-      const num = (v, lo, hi) => v === '' || v == null || isNaN(+v) ? undefined : Math.max(lo, Math.min(hi, Math.round(+v)));
-      const ss = num(m.soundSec, -1, 600), sh = num(m.showSec, 0, 3600);
-      if (ss !== undefined) a.soundSec = ss; if (sh !== undefined) a.showSec = sh;
-      announcements.push(a); if (announcements.length > 20) announcements.shift();
-      a.tv = !!m.tv;
-      broadcast(a);
-      tv.show(a).catch(() => {});
-      notifier.announce(a, ws.token && store.secrets.tokens[ws.token] ? devId(ws.token) : null).catch(() => {});
-      return;
+    case 'announce': doAnnounce(m, ws.token && store.secrets.tokens[ws.token] ? devId(ws.token) : null); return;
+    // ---- control por voz
+    case 'voiceState': reply({ t: 'voice', s: voice.snapshot() }); return;
+    case 'voiceCmd': {
+      const a = voice.parse(m.text);
+      if (!a) return reply({ t: 'voiceRes', ok: false, said: String(m.text || '').slice(0, 200), text: 'No lo he entendido 🤔' });
+      voice.run(a, m.from || 'voz');
+      return reply({ t: 'voiceRes', ok: true, said: String(m.text || '').slice(0, 200), text: voice.describe(a) });
     }
+    case 'voiceRun': { const b = voice.buttons().find(x => x.id === m.id); if (b) { voice.run(b, m.from || 'voz'); reply({ t: 'toast', text: '✅ ' + voice.describe(b) }); } return; }
+    case 'voiceReset': voice.reset(); return;
     case 'rsvp': {
       const a = announcements.find(x => x.id === m.annId);
       if (a) a.answers[m.memberId] = String(m.answer || '').slice(0, 40);
@@ -1006,13 +1027,15 @@ setInterval(refreshWeather, 15 * 60e3);
 setInterval(refreshIcs, 30 * 60e3);
 
 process.on('SIGINT', () => { store.saveNow(); process.exit(0); });
-process.on('SIGTERM', () => { store.saveNow(); process.exit(0); });
+process.on('SIGTERM', () => { store.saveNow(); voice.stop(); process.exit(0); });
 
 server.listen(PORT, () => {
   console.log(`\n✨ Calendario familiar en marcha`);
   console.log(`   Pantalla: http://localhost:${PORT}/display/`);
   console.log(`   Mando:    ${remoteUrl()}   (PIN: ${S().settings.pin})\n`);
   refreshWeather();
+  voice.buttons(); // crea las órdenes de ejemplo la primera vez
+  setTimeout(() => voice.start(), 3000);
   if ((S().settings.icsFeeds || []).length) refreshIcs();
   usb.start(S().settings.photoFolder || '', () => { broadcastCol('photos'); warmPhotos(); }).then(s => {
     warmPhotos(60e3); setTimeout(() => resizer.prune(), 5 * 60e3);

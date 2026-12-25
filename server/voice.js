@@ -1,0 +1,151 @@
+'use strict';
+// Control por voz:
+//  - Google Home (Matter): cada «orden» es un enchufe virtual; encenderlo la ejecuta (ver voice-matter.js).
+//  - Desde el móvil: frases como «enséñame el calendario» o «manda un aviso: bajad a cenar».
+const path = require('path');
+const crypto = require('crypto');
+const { fork } = require('child_process');
+
+const VIEWS = { home: 'Inicio', calendar: 'Calendario', board: 'Pizarra', notes: 'Notas', house: 'Hogar', family: 'Familia', photos: 'Álbum de fotos', extras: 'Más' };
+const SCREENS = { saver: 'Pase de fotos', night: 'Modo noche', wake: 'Encender la pantalla' };
+const DEFAULTS = [
+  { name: 'Calendario', kind: 'view', arg: 'calendar' },
+  { name: 'Inicio', kind: 'view', arg: 'home' },
+  { name: 'Pase de fotos', kind: 'screen', arg: 'saver' },
+  { name: 'Modo noche', kind: 'screen', arg: 'night' },
+  { name: 'Aviso a comer', kind: 'announce', text: '¡A comer!', emoji: '🍽️' },
+  { name: 'Aviso a cenar', kind: 'announce', text: '¡A cenar!', emoji: '🍲' },
+  { name: 'Aviso a dormir', kind: 'announce', text: '¡A dormir!', emoji: '😴' },
+  { name: 'Aviso nos vamos', kind: 'announce', text: '¡Nos vamos!', emoji: '🚗' },
+];
+
+const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[¡!¿?.,;:"«»]/g, ' ').replace(/\s+/g, ' ').trim();
+
+// Entiende una frase en español. Devuelve { kind, arg?, text?, emoji? } o null.
+function parse(said, buttons = []) {
+  const raw = String(said || '').trim(), t = norm(raw);
+  if (!t) return null;
+  // 1) Aviso con texto libre: «manda un aviso: …», «avisa de que …», «di que …»
+  const m = raw.match(/^\s*(?:(?:manda|mandame|envia|envía|pon|haz|lanza|crea)\s+(?:un\s+)?aviso|aviso|avisa(?:\s+a\s+todos)?|di(?:les)?|anuncia)\s*(?:a\s+todos\s*)?(?:de\s+que|que\s+diga|diciendo|que|:|,|-)?\s*(.+)$/i);
+  if (m && m[1] && norm(m[1]).length > 1) {
+    let text = m[1].trim().replace(/^["«]|["»]$/g, '');
+    text = text.charAt(0).toUpperCase() + text.slice(1);
+    return { kind: 'announce', text: text.slice(0, 200), emoji: '📣' };
+  }
+  // 2) Una orden que hayáis creado (por su nombre)
+  const own = buttons.filter(b => b.name).sort((a, b) => b.name.length - a.name.length).find(b => { const n = norm(b.name); return t === n || t.endsWith(' ' + n) || t.includes(n) && n.length > 4; });
+  if (own) return own;
+  // 3) Avisos de siempre
+  const quick = [[/\ba comer\b/, '¡A comer!', '🍽️'], [/\ba cenar\b/, '¡A cenar!', '🍲'], [/\ba dormir\b/, '¡A dormir!', '😴'], [/\bnos vamos\b/, '¡Nos vamos!', '🚗'], [/\ba recoger\b/, '¡A recoger!', '🧸'], [/\bal bano\b|\ba la ducha\b/, '¡Al baño!', '🛁'], [/\bdeberes\b/, '¡Deberes!', '📚'], [/\breunion\b/, '¡Reunión familiar!', '💞']];
+  for (const [re, text, emoji] of quick) if (re.test(t)) return { kind: 'announce', text, emoji };
+  // 4) Tele
+  if (/\b(enciende|pon|prende)\b.*\b(tele|television|tv)\b/.test(t)) return { kind: 'tv', arg: 'on' };
+  if (/\bapaga\b.*\b(tele|television|tv)\b/.test(t)) return { kind: 'tv', arg: 'off' };
+  // 5) Pantalla
+  if (/\b(pase|presentacion|salvapantallas)\b|\bpon (las )?fotos\b/.test(t)) return { kind: 'screen', arg: 'saver' };
+  if (/\b(modo )?noche\b|\bapaga (la )?pantalla\b/.test(t)) return { kind: 'screen', arg: 'night' };
+  if (/\b(enciende|despierta)\b.*\bpantalla\b/.test(t)) return { kind: 'screen', arg: 'wake' };
+  // 6) Vistas
+  const views = [[/\b(calendario|agenda|eventos|planes)\b/, 'calendar'], [/\b(inicio|principal|portada)\b/, 'home'], [/\bpizarra\b/, 'board'], [/\bnotas?\b/, 'notes'],
+    [/\b(compra|hogar|menu|tareas)\b/, 'house'], [/\bfamilia\b/, 'family'], [/\b(album|fotos)\b/, 'photos'], [/\b(mas|extras|juegos)\b/, 'extras']];
+  for (const [re, v] of views) if (re.test(t)) return { kind: 'view', arg: v };
+  return null;
+}
+
+function describe(a) {
+  if (!a) return '';
+  if (a.kind === 'view') return `📺 ${VIEWS[a.arg] || a.arg}`;
+  if (a.kind === 'screen') return `📺 ${SCREENS[a.arg] || a.arg}`;
+  if (a.kind === 'announce') return `${a.emoji || '📣'} Aviso: «${a.text}»`;
+  if (a.kind === 'tv') return a.arg === 'off' ? '📺 Apagar la tele' : '📺 Encender la tele';
+  return '';
+}
+
+function createVoice({ store, dataDir, act, broadcast, log = () => {} }) {
+  const S = () => store.state;
+  const cfg = () => Object.assign({ matter: false, buttons: null }, S().settings.voice || {});
+  function buttons() {
+    const c = cfg();
+    if (Array.isArray(c.buttons)) return c.buttons;
+    // Primera vez: órdenes de ejemplo
+    const list = DEFAULTS.map(b => Object.assign({ id: store.uid() }, b));
+    store.applyOp({ t: 'op', col: 'settings', op: 'merge', patch: { voice: { buttons: list } } });
+    return list;
+  }
+
+  function run(a, who = 'voz') {
+    if (!a) return false;
+    if (a.kind === 'view' && VIEWS[a.arg]) { act.screen('wake'); act.nav(a.arg); }
+    else if (a.kind === 'screen' && SCREENS[a.arg]) act.screen(a.arg);
+    else if (a.kind === 'announce' && a.text) act.announce({ text: a.text, emoji: a.emoji || '📣', from: who });
+    else if (a.kind === 'tv') act.tv(a.arg === 'off' ? 'off' : 'on');
+    else return false;
+    return true;
+  }
+
+  // ---- Google Home (proceso aparte)
+  let child = null, state = { enabled: false, running: false, commissioned: false, fabrics: [], qr: '', manual: '', error: '' }, restartT = 0, fails = 0, stopping = false;
+  const publish = () => broadcast({ t: 'voice', s: snapshot() });
+  function secrets() {
+    const s = store.secrets.matter = store.secrets.matter || {};
+    if (!s.passcode) {
+      const bad = new Set([11111111, 22222222, 33333333, 44444444, 55555555, 66666666, 77777777, 88888888, 12345678, 87654321]);
+      let p; do { p = 10000000 + crypto.randomInt(89999998); } while (bad.has(p));
+      s.passcode = p; s.discriminator = crypto.randomInt(4096); s.serial = crypto.randomBytes(6).toString('hex');
+      store.saveNow();
+    }
+    return s;
+  }
+  function stop() {
+    clearTimeout(restartT);
+    if (!child) return;
+    stopping = true; const c = child; child = null;
+    try { c.kill('SIGTERM'); } catch (e) {}
+    setTimeout(() => { try { c.kill('SIGKILL'); } catch (e) {} }, 4000);
+  }
+  function start() {
+    state.enabled = !!cfg().matter;
+    if (!state.enabled) { stop(); state.running = false; publish(); return; }
+    if (child) return;
+    stopping = false; state.error = '';
+    const list = buttons().map(b => ({ id: b.id, name: b.name }));
+    const sec = secrets();
+    let c;
+    try {
+      c = fork(path.join(__dirname, 'voice-matter.js'), [], { cwd: path.join(__dirname, '..'), env: Object.assign({}, process.env, { FC_MATTER_DIR: path.join(dataDir, 'matter') }), stdio: ['ignore', 'ignore', 'pipe', 'ipc'], execArgv: ['--max-old-space-size=160'] });
+    } catch (e) { state.error = 'No se pudo arrancar: ' + e.message; publish(); return; }
+    child = c;
+    let errTail = '';
+    c.stderr.on('data', d => { errTail = (errTail + d).slice(-600); });
+    c.on('message', m => {
+      if (!m || c !== child) return;
+      if (m.t === 'ready') c.send({ t: 'start', list, cfg: { passcode: sec.passcode, discriminator: sec.discriminator, serial: sec.serial, port: Number(process.env.FC_MATTER_PORT) || 5540 } });
+      else if (m.t === 'state') { fails = 0; Object.assign(state, { running: true, commissioned: m.commissioned, fabrics: m.fabrics || [], qr: m.qr, manual: m.manual, error: '' }); publish(); }
+      else if (m.t === 'press') { const b = buttons().find(x => x.id === m.id); if (b) { log('Google Home: ' + b.name); run(b, 'Google Home'); } }
+      else if (m.t === 'error') { state.error = m.text; state.missing = m.code === 'missing'; publish(); }
+    });
+    c.on('exit', code => {
+      if (c !== child && !stopping) return;
+      const was = c === child; if (was) child = null;
+      state.running = false;
+      if (stopping || !cfg().matter || state.missing) { publish(); return; }
+      if (!state.error) state.error = 'Se ha parado' + (errTail ? ': ' + errTail.trim().split('\n').pop() : '');
+      publish();
+      fails++; restartT = setTimeout(start, Math.min(10 * 60e3, 15e3 * fails)); // vuelve a intentarlo
+    });
+  }
+  let refreshT = 0;
+  function refresh() { clearTimeout(refreshT); refreshT = setTimeout(() => { stop(); setTimeout(start, 1500); }, 1500); }
+  function reset() {
+    // Olvida el emparejamiento con Google Home (hay que volver a añadirlo)
+    const done = () => { delete store.secrets.matter; store.saveNow(); require('fs').rmSync(path.join(dataDir, 'matter'), { recursive: true, force: true }); Object.assign(state, { commissioned: false, fabrics: [], qr: '', manual: '' }); setTimeout(start, 1000); };
+    if (child) { const c = child; stopping = true; child = null; let ok = false; c.on('exit', () => { if (!ok) { ok = true; done(); } }); try { c.send({ t: 'reset' }); } catch (e) {} setTimeout(() => { try { c.kill('SIGKILL'); } catch (e) {} }, 8000); }
+    else done();
+  }
+  function snapshot() { return Object.assign({}, state, { enabled: !!cfg().matter }); }
+
+  const _sim = id => { if (child) try { child.send({ t: 'sim', id }); } catch (e) {} }; // solo pruebas (FC_MATTER_OFFLINE=1)
+  return { _sim, parse: said => parse(said, buttons()), describe, run, start, stop, refresh, reset, snapshot, buttons, VIEWS, SCREENS };
+}
+
+module.exports = { createVoice, parse, describe, norm };

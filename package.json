@@ -15,5 +15,8 @@
     "qrcode-svg": "^1.1.0",
     "web-push": "^3.6.7",
     "ws": "^8.18.0"
+  },
+  "optionalDependencies": {
+    "@matter/main": "0.15.6"
   }
 }

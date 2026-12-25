@@ -216,6 +216,26 @@ ayuntamiento se puede añadir con el tipo Festivo. Esos días salen en rojo en e
 Inicio, y el móvil avisa la tarde antes. En los calendarios de festivos se ocultan las «celebraciones» (San Valentín,
 el cambio de hora…); se puede desactivar en cada uno.
 
+### Control por voz (Google Home y el móvil)
+
+*Más → 🎙️ Control por voz* (y el recuadro «Dile qué hacer» del mando).
+
+- **Desde el móvil:** toca 🎤 y habla, o escribe: «enséñame el calendario», «pon las fotos», «modo noche»,
+  «a comer», «enciende la tele»… y **avisos con cualquier texto**: «manda un aviso: bajad a cenar», «avisa de que
+  salimos en 5 minutos», «di que la comida está lista». (El micro del navegador solo va por https, desde la web de
+  fuera; en casa por la IP usa el 🎤 del teclado, que funciona igual.)
+- **Con Google Home:** la Raspberry aparece en la app Google Home como un grupo de «enchufes» (Matter, por la WiFi de
+  casa), uno por cada **orden** de la lista: Calendario, Inicio, Pase de fotos, Modo noche, Aviso a comer… «Ok Google,
+  enciende Calendario» la ejecuta, y con una **rutina** de Google Home puedes usar la frase que quieras («Ok Google,
+  enséñame el calendario»). Para un aviso con tus palabras, crea una orden de tipo «Aviso» con ese texto.
+  Google Home no deja pasar texto libre a un aparato, así que los avisos dictados se hacen desde el móvil.
+  - Primera vez (gratis, sin tarjeta): en [console.home.google.com](https://console.home.google.com) crea un proyecto y una
+    integración de Matter con *Vendor ID* `0xFFF1` y *Product ID* `0x8000`, con la misma cuenta de Google que el altavoz.
+  - Luego, en la app Google Home: ＋ → Dispositivo → Matter, y escanea el QR que sale en el mando. Avisará de que es un
+    dispositivo «no certificado»: es normal.
+  - Va en un proceso aparte (`server/voice-matter.js`, unos 130 MB de RAM, solo si lo activas) y guarda el
+    emparejamiento en `data/matter`. Necesita IPv6 en la red de casa (viene activado en Raspberry Pi OS).
+
 ### Pase de fotos fluido en la Raspberry
 
 Las fotos del móvil o del USB (12 Mpx o más) son demasiado grandes para la Pi 3: se quedaba sin memoria de vídeo y
@@ -406,6 +426,7 @@ server/presence.js   ¿quién está en casa? por Bluetooth
 server/calexport.js  los eventos en formato .ics para suscribirse desde el móvil
 server/gcal/         escribir en Google Calendar (script de Apps Script y conexión)
 public/shared/house.js  herramientas de casa (campos, vencimientos, medicinas, gastos…)
+server/voice.js      control por voz: entiende frases y lanza el puente de Google Home (voice-matter.js)
 server/tv.js         tele Samsung: buscar, emparejar, encender y enseñar los avisos (página en public/tv/)
 server/speaker.js    altavoz Bluetooth: buscar, emparejar, reconectar y elegir la salida de sonido
 public/shared/       glass.js (motor Liquid Glass), core.js (sync, fechas, recurrencias), board.js (pizarra), ui.css

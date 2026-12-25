@@ -146,7 +146,10 @@
     const fn = PAGES[tab] || PAGES.mando;
     page.innerHTML = fn().s;
     page.scrollTop = keep;
+    drawVoiceQr();
+    if (tab === 'mas' && sub.mas === 'voz' && !FC.voice && !askedVoice) { askedVoice = true; FC.act('voiceState'); }
   }
+  let askedVoice = false;
 
   // ---------------------------------------------------------------- bienvenida al abrir la app
   const WEL_KEY = 'fc_welcome';
@@ -255,6 +258,7 @@
       const myStatus = (st.statuses || {})[me] || {};
       const myMood = ((st.moods || {})[ymd(new Date())] || {})[me];
       return html`
+      <section class="sec glass vz-quick"><header><h2>🎙️ Dile qué hacer</h2><button class="btn sm glass press" data-vgo="1">Más</button></header>${voiceBox()}</section>
       <section class="sec glass"><header><h2>📺 Pantalla</h2></header>
         <div class="grid4">${views.map(([v, i, l]) => html`<button class="tile glass press" data-nav="${v}"><i>${i}</i>${l}</button>`)}</div>
         <div class="dpad"><button class="btn glass press" data-cal="-1">‹ Anterior</button><button class="btn glass press" data-cal="0">Hoy</button><button class="btn glass press" data-cal="1">Siguiente ›</button></div>
@@ -584,16 +588,133 @@
   });
   document.addEventListener('input', e => { if (e.target.dataset && 'hsearch' in e.target.dataset) { hq = e.target.value; const r = $('#h-results'); if (r) r.innerHTML = hResults(hq).s; } });
 
+  // ---------------------------------------------------------------- control por voz
+  const VZ_VIEWS = { home: 'Inicio', calendar: 'Calendario', board: 'Pizarra', notes: 'Notas', house: 'Hogar', family: 'Familia', photos: 'Álbum de fotos', extras: 'Más' };
+  const VZ_SCREENS = { saver: 'Pase de fotos', night: 'Modo noche', wake: 'Encender la pantalla' };
+  function voiceDesc(b) {
+    if (b.kind === 'view') return '📺 Enseña ' + (VZ_VIEWS[b.arg] || b.arg);
+    if (b.kind === 'screen') return '📺 ' + (VZ_SCREENS[b.arg] || b.arg);
+    if (b.kind === 'announce') return `${b.emoji || '📣'} Aviso: «${b.text}»`;
+    if (b.kind === 'tv') return b.arg === 'off' ? '📺 Apaga la tele' : '📺 Enciende la tele';
+    return '';
+  }
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const canListen = !!SR && window.isSecureContext;
+  let vRec = null, vLast = null;
+  function voiceBox() {
+    return html`<form class="vz-box" data-vform="1"><input type="text" name="vtext" placeholder="${canListen ? 'Toca 🎤 y habla, o escribe aquí' : 'Escribe o usa el 🎤 del teclado'}" autocomplete="off" enterkeyhint="send">
+      <button type="button" class="vz-mic press ${vRec ? 'on' : ''}" data-vmic="1" aria-label="Hablar">🎤</button><button class="vz-send press" aria-label="Enviar">➤</button></form>
+      ${vLast ? html`<div class="vz-res ${vLast.ok ? 'ok' : 'bad'}"><small>«${vLast.said}»</small><b>${vLast.text}</b></div>` : ''}`;
+  }
+  function voiceSend(text) {
+    text = String(text || '').trim(); if (!text) return;
+    FC.act('voiceCmd', { text, from: me }); FC.play('pop');
+  }
+  function voiceListen(form) {
+    const inp = $('[name=vtext]', form);
+    if (!canListen) { inp.focus(); toast(window.isSecureContext ? 'Este navegador no deja usar el micro: usa el 🎤 del teclado' : 'Aquí el micro solo va desde la web segura (https). Usa el 🎤 del teclado', 'warn'); return; }
+    if (vRec) { try { vRec.stop(); } catch (e) {} return; }
+    const r = new SR(); vRec = r; r.lang = 'es-ES'; r.interimResults = true; r.maxAlternatives = 1;
+    const mic = $('[data-vmic]', form); mic.classList.add('on'); inp.value = ''; inp.placeholder = 'Te escucho…';
+    let final = '';
+    r.onresult = e => { let t = ''; for (const x of e.results) { t += x[0].transcript; if (x.isFinal) final = t; } inp.value = t; };
+    r.onerror = e => { if (e.error === 'not-allowed') toast('Deja usar el micrófono en los permisos del navegador', 'warn'); else if (e.error !== 'no-speech' && e.error !== 'aborted') toast('No te he oído bien 🙉', 'warn'); };
+    r.onend = () => { vRec = null; mic.classList.remove('on'); inp.placeholder = 'Toca 🎤 y habla, o escribe aquí'; const t = (final || inp.value).trim(); if (t) { voiceSend(t); inp.value = ''; } };
+    try { r.start(); } catch (e) { vRec = null; mic.classList.remove('on'); }
+  }
+  FC.on('voiceRes', m => { vLast = m; toast(m.ok ? m.text : '🤔 No lo he entendido: «' + m.said + '»', m.ok ? undefined : 'warn'); if (m.ok) FC.play('success'); $$('.vz-box').forEach(f => { const nx = f.nextElementSibling; if (nx && nx.classList.contains('vz-res')) nx.remove(); f.insertAdjacentHTML('afterend', html`<div class="vz-res ${m.ok ? 'ok' : 'bad'}"><small>«${m.said}»</small><b>${m.text}</b></div>`.s); }); });
+  FC.on('voice', () => { if (tab === 'mas' && sub.mas === 'voz') schedule(true); });
+  function drawVoiceQr() {
+    $$('[data-vqr]').forEach(el => { const code = el.dataset.vqr; if (!code || el.dataset.done === code) return; el.dataset.done = code;
+      fetch('/api/voiceqr', { headers: { Authorization: 'Bearer ' + FC.token } }).then(r => r.ok ? r.text() : '').then(t => { const i = t.indexOf('<svg'); if (i >= 0) el.innerHTML = t.slice(i).replace(/width="256" height="256"/, 'viewBox="0 0 256 256"'); }).catch(() => {}); });
+  }
+  function voiceSheet(b) {
+    const isNew = !b; b = b || { name: '', kind: 'announce', text: '', emoji: '📣' };
+    const val = b.kind === 'announce' ? 'announce' : b.kind + ':' + b.arg;
+    const opts = [['Enseñar en la pantalla', Object.entries(VZ_VIEWS).map(([k, l]) => ['view:' + k, l])], ['Pantalla', Object.entries(VZ_SCREENS).map(([k, l]) => ['screen:' + k, l])], ['Avisos', [['announce', '📣 Mandar un aviso']]], ['Tele', [['tv:on', 'Encender la tele'], ['tv:off', 'Apagar la tele']]]];
+    sheet(html`<h2>${isNew ? 'Nueva orden' : 'Editar orden'}</h2><form class="col">
+      <label class="field">Nombre (así sale en Google Home)<input name="name" type="text" value="${b.name}" placeholder="Ej: Llamar a cenar" required maxlength="32"></label>
+      <label class="field">Qué hace<select name="what">${opts.map(([g, list]) => html`<optgroup label="${g}">${list.map(([k, l]) => html`<option value="${k}" ${val === k ? 'selected' : ''}>${l}</option>`)}</optgroup>`)}</select></label>
+      <div class="vz-ann ${b.kind === 'announce' ? '' : 'hidden'}"><label class="field">Texto del aviso<input name="text" type="text" value="${b.text || ''}" placeholder="¡Bajad a cenar!" maxlength="120"></label>
+        <label class="field">Emoji<input name="emoji" type="text" value="${b.emoji || '📣'}" maxlength="4"></label></div>
+      <button class="btn glass press primary block">${isNew ? 'Añadir' : 'Guardar'}</button>
+      ${isNew ? '' : html`<button type="button" class="btn glass press danger block" data-vdel="1">Eliminar orden</button>`}
+      <button type="button" class="btn glass press block" data-close>Cancelar</button></form>`,
+    fd => {
+      const what = fd.get('what'), item = { id: b.id || Math.random().toString(36).slice(2, 10), name: fd.get('name').trim().slice(0, 32) };
+      if (what === 'announce') { item.kind = 'announce'; item.text = (fd.get('text') || '').trim() || item.name; item.emoji = (fd.get('emoji') || '').trim() || '📣'; }
+      else { const [k, a] = what.split(':'); item.kind = k; item.arg = a; }
+      const list = ((S().settings.voice || {}).buttons || []).slice(), i = list.findIndex(x => x.id === item.id);
+      if (i >= 0) list[i] = item; else list.push(item);
+      FC.merge('settings', { voice: { buttons: list } }); toast(isNew ? 'Orden añadida ✅' : 'Guardada ✅');
+    },
+    (host, close) => {
+      const sel = $('[name=what]', host); sel.onchange = () => $('.vz-ann', host).classList.toggle('hidden', sel.value !== 'announce');
+      const del = $('[data-vdel]', host); if (del) del.onclick = () => { if (!confirm(`¿Eliminar «${b.name}»?`)) return; FC.merge('settings', { voice: { buttons: ((S().settings.voice || {}).buttons || []).filter(x => x.id !== b.id) } }); close(); };
+    });
+  }
+  document.addEventListener('click', e => {
+    const t = e.target.closest('[data-vmic],[data-vtry],[data-vrun],[data-vedit],[data-vmatter],[data-vreset],[data-vgo]'); if (!t) return;
+    const d = t.dataset;
+    if (d.vgo) { tab = 'mas'; sub.mas = 'voz'; $('#page').scrollTop = 0; render(); return; }
+    if (d.vmic) voiceListen(t.closest('form'));
+    else if (d.vtry) voiceSend(d.vtry);
+    else if (d.vrun) FC.act('voiceRun', { id: d.vrun, from: me });
+    else if (d.vedit !== undefined) voiceSheet(d.vedit ? ((S().settings.voice || {}).buttons || []).find(x => x.id === d.vedit) : null);
+    else if (d.vmatter) { FC.merge('settings', { voice: { matter: true } }); toast('Arrancando Google Home… ⏳'); }
+    else if (d.vreset && confirm('Google Home dejará de ver la Raspberry y tendrás que volver a añadirla. ¿Seguro?')) FC.act('voiceReset');
+  });
+  document.addEventListener('change', e => { if (e.target.matches('[data-vmatteroff]') && !e.target.checked) { if (confirm('¿Desconectar Google Home? Las órdenes de voz dejarán de funcionar.')) FC.merge('settings', { voice: { matter: false } }); else e.target.checked = true; } });
+  document.addEventListener('submit', e => { const f = e.target.closest('[data-vform]'); if (!f) return; e.preventDefault(); const i = $('[name=vtext]', f); voiceSend(i.value); i.value = ''; i.blur(); });
+
   const MAS = [
     { id: 'fotos', icon: '🖼️', label: 'Fotos' }, { id: 'votos', icon: '🗳️', label: 'Votaciones' },
     { id: 'cuentas', icon: '⏳', label: 'Cuentas atrás' }, { id: 'capsula', icon: '💌', label: 'Cápsula del tiempo' },
     { id: 'pizarras', icon: '🖼️', label: 'Pizarras guardadas' }, { id: 'seguridad', icon: '🔐', label: 'Móviles y accesos' },
     { id: 'avisos', icon: '🔔', label: 'Avisos al móvil' }, { id: 'presencia', icon: '📡', label: '¿Quién está en casa?' },
     { id: 'sonidos', icon: '🔊', label: 'Sonidos y altavoz' }, { id: 'tele', icon: '📺', label: 'Tele' },
+    { id: 'voz', icon: '🎙️', label: 'Control por voz' },
     { id: 'buscar', icon: '🔍', label: 'Buscar en todo' }, { id: 'copia', icon: '💾', label: 'Copia de seguridad' },
     { id: 'ajustes', icon: '⚙️', label: 'Ajustes' }
   ];
   const MASP = {
+    voz() {
+      const st = S(), vc = Object.assign({ matter: false, buttons: [] }, st.settings.voice || {}), v = FC.voice || {};
+      const btns = vc.buttons || [];
+      let gh;
+      if (!vc.matter) gh = html`<p class="muted" style="margin:0">La Raspberry aparece en la app <b>Google Home</b> como un grupo de «enchufes», uno por cada orden de abajo.
+          Luego dices <b>«Ok Google, enciende Calendario»</b> o creas una rutina con la frase que quieras («Ok Google, enséñame el calendario»).</p>
+        <button class="btn glass press primary block" data-vmatter="1">🏠 Conectar con Google Home</button>`;
+      else if (v.missing) gh = html`<div class="pwarn">⚠️ Falta instalar la parte de Google Home en la Raspberry. Ejecuta allí:<br><code>bash scripts/calendario.sh actualizar</code></div>`;
+      else if (!v.running) gh = html`<div class="${v.error ? 'pwarn' : 'muted'}">${v.error ? '⚠️ ' + v.error : '⏳ Arrancando… (tarda unos segundos)'}</div>`;
+      else if (!v.commissioned) gh = html`<div class="vz-pair"><div class="vz-qr" data-vqr="${v.qr}"></div>
+          <div><div class="tag">Código para emparejar</div><div class="vz-code">${String(v.manual || '').replace(/(\d{4})(\d{3})(\d{4})/, '$1-$2-$3')}</div></div></div>
+        <ol class="vz-steps">
+          <li><b>Solo la primera vez:</b> en el ordenador, entra en <b>console.home.google.com</b> con la cuenta de Google de tu Google Home → <i>Crear proyecto</i> → <i>Añadir integración de Matter</i>. Pon cualquier nombre, <b>Vendor ID: 0xFFF1</b> y <b>Product ID: 0x8000</b>, y guarda. Es gratis y no pide tarjeta.</li>
+          <li>En el móvil, abre <b>Google Home</b> → <b>＋</b> → <i>Dispositivo</i> → <i>Dispositivo Matter</i> (o «Nuevo dispositivo» → «Matter») y escanea este QR, o escribe el código.</li>
+          <li>Te avisará de que es un dispositivo «no certificado»: es normal, pulsa <i>Continuar</i>. Ponlo en la habitación donde está la pantalla.</li>
+        </ol><small class="muted">El móvil tiene que estar en la misma WiFi que la Raspberry.</small>`;
+      else gh = html`<div class="vz-ok">✅ Conectado a Google Home${(v.fabrics || []).length > 1 ? ` (${v.fabrics.length} cuentas)` : ''}</div>
+        <p class="muted" style="margin:0">Ya puedes decir <b>«Ok Google, enciende ${(btns[0] || { name: 'Calendario' }).name}»</b>.</p>
+        <div class="tag">Para decirlo con tus palabras: una rutina</div>
+        <ol class="vz-steps"><li>Google Home → <b>Automatizaciones</b> → <b>＋</b> → <i>Familia</i> (o <i>Personal</i>).</li>
+          <li><b>Activador:</b> «Cuando le digo algo al Asistente de Google» → escribe la frase, por ejemplo <i>«enséñame el calendario»</i>.</li>
+          <li><b>Acción:</b> «Controlar dispositivos domésticos» → elige el enchufe <i>Calendario</i> → <i>Encender</i>. Guarda.</li></ol>
+        <small class="muted">Para un aviso con tus palabras, crea abajo una orden de tipo «Aviso» con ese texto y haz una rutina para ella.</small>`;
+      const vtips = ['enséñame el calendario', 'pon las fotos', 'manda un aviso: bajad a cenar', 'a dormir', 'enciende la tele'];
+      return html`<section class="sec glass"><header><h2>🎤 Desde el móvil</h2></header>
+          ${voiceBox()}
+          <div class="mchips">${vtips.map(t => html`<button class="mchip" data-vtry="${t}"><span>«${t}»</span></button>`)}</div>
+          <small class="muted">Aquí sí puedes mandar avisos con cualquier texto: «manda un aviso: …», «avisa de que …», «di que …».</small></section>
+        <section class="sec glass"><header><h2>🏠 Google Home</h2>${vc.matter ? html`<label class="switch"><input type="checkbox" checked data-vmatteroff="1"><span></span></label>` : ''}</header>${gh}</section>
+        <section class="sec glass"><header><h2>📋 Órdenes</h2><span class="chip">${btns.length}</span></header>
+          <p class="muted" style="margin:0">Cada una sale en Google Home como un enchufe con ese nombre. También las entiende el micro del móvil.</p>
+          ${btns.map(b => html`<div class="item"><span class="grow"><span class="t">${b.name}</span><br><small>${voiceDesc(b)}</small></span>
+            <div class="acts"><button data-vrun="${b.id}" title="Probar">▶︎</button><button data-vedit="${b.id}" title="Editar">✎</button></div></div>`)}
+          <button class="btn glass press" data-vedit="">＋ Nueva orden</button>
+          ${vc.matter && v.commissioned ? html`<small class="muted">Si cambias los nombres, Google Home los actualiza en un minuto (a veces hay que decir «Ok Google, sincroniza mis dispositivos»).</small>` : ''}</section>
+        ${vc.matter ? html`<section class="sec glass"><button class="btn glass press danger block" data-vreset="1">🔌 Olvidar Google Home y emparejar de nuevo</button></section>` : ''}`;
+    },
     tele() {
       const tv = FC.tv || {}, busy = tv.busy === 'pairing' ? 'Mira la tele y pulsa «Permitir» con el mando 📺' : tv.busy === 'on' ? 'Encendiendo la tele…' : tv.busy === 'showing' ? 'Enseñando un aviso en la tele…' : '';
       if (!tv.configured) return html`<section class="sec glass"><header><h2>📺 Avisos en la tele</h2></header>

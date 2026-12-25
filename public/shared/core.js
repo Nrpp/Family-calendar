@@ -519,6 +519,10 @@
             this.weather = m.weather; this.emit('change', 'weather');
           } else if (m.t === 'tv') {
             this.tv = m.s; this.emit('tv', m.s);
+          } else if (m.t === 'voice') {
+            this.voice = m.s; this.emit('voice', m.s);
+          } else if (m.t === 'voiceRes') {
+            this.emit('voiceRes', m);
           } else if (m.t === 'speaker') {
             this.speaker = m.s; this.emit('speaker', m.s);
           } else if (m.t === 'presence') {
