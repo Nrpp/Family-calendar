@@ -31,12 +31,26 @@ json.dump(d, open(p, "w"))
 PY
 fi
 
-exec "$BROWSER" "$URL" \
-  --kiosk --noerrdialogs --disable-infobars --no-first-run \
-  --disable-session-crashed-bubble --disable-translate --disable-features=Translate,TranslateUI \
-  --lang=es-ES --accept-lang=es-ES,es \
-  --overscroll-history-navigation=0 --disable-pinch \
-  --autoplay-policy=no-user-gesture-required \
-  --enable-gpu-rasterization --ignore-gpu-blocklist \
-  --check-for-update-interval=31536000 \
-  --password-store=basic
+FLAGS=(--kiosk --noerrdialogs --disable-infobars --no-first-run --disable-session-crashed-bubble --disable-translate --disable-features=Translate,TranslateUI --lang=es-ES --accept-lang=es-ES,es --overscroll-history-navigation=0 --disable-pinch --autoplay-policy=no-user-gesture-required --enable-gpu-rasterization --ignore-gpu-blocklist --check-for-update-interval=31536000 --password-store=basic)
+
+# El navegador va en segundo plano y este script lo vigila: si se cierra, se cuelga o se queda en blanco
+# (la Pi 3 se queda sin memoria y el sistema cierra la página), lo vuelve a abrir.
+start_browser() { "$BROWSER" "$URL" "${FLAGS[@]}" >/dev/null 2>&1 & BPID=$!; }
+stop_browser() { kill "$BPID" 2>/dev/null; sleep 3; pkill -f "localhost:${PORT}/display" 2>/dev/null; sleep 1; }
+trap 'stop_browser; exit 0' TERM INT
+start_browser
+sleep "${KIOSK_GRACE:-150}"
+while true; do
+  sleep "${KIOSK_EVERY:-30}"
+  if ! kill -0 "$BPID" 2>/dev/null; then
+    echo "$(date '+%F %T') la pantalla se cerró: la vuelvo a abrir" >> /tmp/family-calendar-kiosk.log
+    start_browser; sleep "${KIOSK_GRACE:-150}"; continue
+  fi
+  # Segundos desde que la pantalla dio señales de vida (-1 = el servidor no contesta: no se toca nada)
+  age="$(curl -fs --max-time 5 "http://localhost:${PORT}/api/display-alive" 2>/dev/null || echo -1)"
+  case "$age" in ''|*[!0-9-]*) age=-1 ;; esac
+  if [ "$age" -gt "${KIOSK_MAXAGE:-150}" ]; then
+    echo "$(date '+%F %T') la pantalla no responde (${age} s): la reinicio" >> /tmp/family-calendar-kiosk.log
+    stop_browser; start_browser; sleep "${KIOSK_GRACE:-150}"
+  fi
+done

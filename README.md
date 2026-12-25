@@ -233,8 +233,15 @@ el cambio de hora…); se puede desactivar en cada uno.
     integración de Matter: *Device type* Outlet, *Test VID* 0xFFF1, *Vendor ID* `0xFFF1` y *Product ID* `0x8000`, con la misma cuenta de Google que el altavoz.
   - Luego, en la app Google Home: ＋ → Dispositivo → Matter, y escanea el QR que sale en el mando. Avisará de que es un
     dispositivo «no certificado»: es normal.
-  - Va en un proceso aparte (`server/voice-matter.js`, unos 130 MB de RAM, solo si lo activas) y guarda el
+  - Va en un proceso aparte (`server/voice-matter.js`, unos 90 MB de RAM, solo si lo activas, con prioridad baja y
+    arrancando cuando la pantalla ya está lista; se anuncia solo por la red de casa, no por Tailscale/VPN) y guarda el
     emparejamiento en `data/matter`. Necesita IPv6 en la red de casa (viene activado en Raspberry Pi OS).
+
+### La pantalla se recupera sola
+
+`scripts/kiosk.sh` vigila el navegador: la pantalla avisa al servidor cada 30 s de que sigue viva y, si deja de
+hacerlo 2,5 minutos (por ejemplo, porque la Pi 3 se quedó sin memoria y el sistema cerró la página, que se queda en
+blanco), la vuelve a abrir. Lo que pasa se apunta en `/tmp/family-calendar-kiosk.log`.
 
 ### Pase de fotos fluido en la Raspberry
 

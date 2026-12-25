@@ -152,6 +152,7 @@ function createVoice({ store, dataDir, act, broadcast, log = () => {} }) {
         execArgv: ['--lite-mode', '--max-old-space-size=96', '--max-semi-space-size=1'] });
     } catch (e) { state.error = 'No se pudo arrancar: ' + e.message; publish(); return; }
     child = c;
+    try { os.setPriority(c.pid, 15); } catch (e) {} // la pantalla primero
     let errTail = '';
     c.stderr.on('data', d => { errTail = (errTail + d).slice(-600); writeLog(d); });
     c.stdout.on('data', writeLog);

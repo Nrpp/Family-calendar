@@ -34,7 +34,7 @@ screen_open() {
   if [ -z "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then export DISPLAY=:0; fi
   nohup env PORT="$PORT" "$APP_DIR/scripts/kiosk.sh" >/dev/null 2>&1 &
 }
-screen_close() { pkill -f "localhost:${PORT}/display" 2>/dev/null || true; }
+screen_close() { pkill -f "scripts/kiosk.sh" 2>/dev/null || true; sleep 1; pkill -f "localhost:${PORT}/display" 2>/dev/null || true; }
 
 autostart_server() {
   have_service || { echo "El servicio no está instalado: ejecuta primero scripts/install-pi.sh"; exit 1; }

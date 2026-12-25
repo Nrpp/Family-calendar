@@ -602,6 +602,10 @@
     }
   }
   FC.on('presence', () => { renderFamily(); checkAway(); });
+  // Señal de vida para el vigilante de la Raspberry (scripts/kiosk.sh): si deja de llegar, reabre la pantalla
+  const isPi = new URLSearchParams(location.search).get('pi') === '1';
+  const alive = () => { if (FC.connected) FC.send({ t: 'alive', pi: isPi }); };
+  setInterval(alive, 30e3); FC.on('connected', () => setTimeout(alive, 1500));
   FC.on('connected', () => setTimeout(checkAway, 800));
   // Saludo al llegar. Si llega alguien más mientras se ve, se suma al mismo mensaje.
   let welcome = null; // { el, ids }

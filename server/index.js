@@ -451,6 +451,11 @@ async function handleApi(req, res, url) {
   if (p === '/api/info') {
     return send(res, 200, { remoteUrl: remoteUrl(), addresses: lanAddresses(), hostname: os.hostname(), port: PORT, version: require('../package.json').version });
   }
+  if (p === '/api/display-alive') {
+    if (!isLocal(req)) return send(res, 404, { error: 'No encontrado' });
+    const age = Math.round((Date.now() - (displayAlive || BOOT)) / 1000);
+    return send(res, 200, String(age), 'text/plain');
+  }
   if (p === '/api/voiceqr') {
     // QR de Matter para añadir la Raspberry en la app Google Home (solo desde casa)
     const q = voice.snapshot().qr;
@@ -734,6 +739,9 @@ setInterval(() => {
 
 const voice = require('./voice').createVoice({ store, dataDir: store.DATA_DIR, broadcast: m => broadcast(m), log: t => console.log('   ' + t),
   act: { nav: view => broadcast({ t: 'nav', view }), screen: mode => broadcast({ t: 'screen', mode }), announce: m => doAnnounce(m), tv: x => (x === 'off' ? tv.off() : tv.on()) } });
+// La pantalla de la Raspberry (kiosk) avisa cada 30 s de que sigue viva: lo usa el vigilante de kiosk.sh
+let displayAlive = 0;
+const BOOT = Date.now();
 const RELAY = new Set(['nav', 'screen', 'cursor', 'ping', 'confetti', 'wheel-close', 'say']);
 
 // Aviso en la pantalla (y en la tele y los móviles). Lo usan el mando y el control por voz.
@@ -752,6 +760,7 @@ function doAnnounce(m, fromDev = null) {
 
 function handleMessage(ws, m) {
   const st = S();
+  if (m.t === 'alive') { if (m.pi) displayAlive = Date.now(); return; }
   if (m.t === 'op') {
     const col = store.applyOp(m);
     if (col) {
@@ -1035,7 +1044,9 @@ server.listen(PORT, () => {
   console.log(`   Mando:    ${remoteUrl()}   (PIN: ${S().settings.pin})\n`);
   refreshWeather();
   voice.buttons(); // crea las órdenes de ejemplo la primera vez
-  setTimeout(() => voice.start(), 3000);
+  // Google Home espera a que la pantalla haya arrancado (en la Pi 3 cargar las dos cosas a la vez agota la memoria)
+  const waitScreen = () => (displayAlive && Date.now() - displayAlive < 60e3 && Date.now() - BOOT > 45e3) || Date.now() - BOOT > 4 * 60e3 ? voice.start() : setTimeout(waitScreen, 10e3);
+  setTimeout(waitScreen, 20e3);
   if ((S().settings.icsFeeds || []).length) refreshIcs();
   usb.start(S().settings.photoFolder || '', () => { broadcastCol('photos'); warmPhotos(); }).then(s => {
     warmPhotos(60e3); setTimeout(() => resizer.prune(), 5 * 60e3);
