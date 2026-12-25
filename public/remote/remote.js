@@ -676,6 +676,34 @@
     else if (d.vmatter) { FC.merge('settings', { voice: { matter: true } }); toast('Arrancando Google Home… ⏳'); }
     else if (d.vreset && confirm('Google Home dejará de ver la Raspberry y tendrás que volver a añadirla. ¿Seguro?')) FC.act('voiceReset');
   });
+  // Google Home propio (Cloudflare)
+  document.addEventListener('submit', e => {
+    const f = e.target.closest('[data-vcloudform]'); if (!f) return; e.preventDefault();
+    const u = String(new FormData(f).get('url') || '').trim().replace(/\/+$/, '');
+    if (u && !/^https:\/\/[\w.-]+$/.test(u)) return toast('Pon solo la dirección, empezando por https://', 'warn');
+    FC.merge('settings', { voice: { cloudUrl: u || null } }); toast(u ? 'Guardada. Conectando… ⏳' : 'Quitada');
+  });
+  document.addEventListener('click', e => { if (e.target.closest('[data-vcloudinfo]')) FC.act('cloudInfo'); });
+  FC.on('cloudInfo', i => {
+    const base = i.url || 'https://calendario-voz.TU-NOMBRE.workers.dev';
+    const row = (k, v, note) => html`<div class="vz-kv"><span>${k}${note ? html`<small>${note}</small>` : ''}</span><button type="button" class="vz-copy" data-copy="${v}">${v}</button></div>`;
+    sheet(html`<h3>🔑 Datos para Cloudflare y Google</h3>
+      <p class="muted">Toca un dato para copiarlo. <b>No los compartas</b>: con la clave se puede controlar la pantalla.</p>
+      <div class="tag">Cloudflare · npx wrangler secret put FC_SECRET</div>
+      ${row('FC_SECRET', i.key)}
+      <div class="tag">Google Home Developer Console · cloud-to-cloud</div>
+      ${row('Device type', 'Switch')}
+      ${row('OAuth Client ID', i.clientId)}
+      ${row('Client secret', i.clientSecret)}
+      ${row('Authorization URL', base + '/auth')}
+      ${row('Token URL', base + '/token')}
+      ${row('Cloud fulfillment URL', base + '/fulfillment')}
+      ${row('Scopes', 'casa', 'puedes poner cualquier palabra')}
+      <button type="button" class="btn glass press block" data-close>Cerrar</button>`, null, host => {
+      host.addEventListener('click', ev => { const b = ev.target.closest('[data-copy]'); if (!b) return; const v = b.dataset.copy;
+        (navigator.clipboard ? navigator.clipboard.writeText(v) : Promise.reject()).then(() => toast('Copiado 📋'), () => prompt('Copia:', v)); });
+    });
+  });
   document.addEventListener('change', e => { if (e.target.matches('[data-vmatteroff]') && !e.target.checked) { if (confirm('¿Desconectar Google Home? Las órdenes de voz dejarán de funcionar.')) FC.merge('settings', { voice: { matter: false } }); else e.target.checked = true; } });
   document.addEventListener('submit', e => { const f = e.target.closest('[data-vform]'); if (!f) return; e.preventDefault(); const i = $('[name=vtext]', f); voiceSend(i.value); i.value = ''; i.blur(); });
 
@@ -731,11 +759,25 @@
           <li>Prueba: <b>«Ok Google, enciende ${first}»</b>. Si no sale, di «Ok Google, sincroniza mis dispositivos».</li>
         </ol>
         <small class="muted">Plan gratis: una orden por minuto. Para decirlo con tus palabras, crea una rutina en Google Home (Automatizaciones → «Cuando le digo algo al Asistente» → encender el interruptor).</small>`;
+      const cl = v.cloud || {}, curl = vc.cloudUrl || '';
+      const clState = !curl ? '' : cl.connected ? html`<div class="vz-ok">✅ La Raspberry está conectada a tu nube</div>`
+        : html`<div class="${cl.error ? 'pwarn' : 'muted'}">${cl.error ? '⚠️ ' + cl.error : '⏳ Conectando con la nube…'}</div>`;
+      const clh = html`<p class="muted" style="margin:0">Tu propio enlace con Google Home, en tu cuenta gratis de <b>Cloudflare</b>: sin límite de órdenes por minuto. La Raspberry se conecta hacia fuera; en casa no se abre nada.</p>
+        ${clState}
+        <form class="vz-cloud" data-vcloudform="1"><input name="url" type="url" inputmode="url" placeholder="https://calendario-voz.TU-NOMBRE.workers.dev" value="${curl}" autocomplete="off" spellcheck="false"><button class="btn glass press sm">Guardar</button></form>
+        <button class="btn glass press block" data-vcloudinfo="1">🔑 Ver los datos para Cloudflare y Google</button>
+        <ol class="vz-steps">
+          <li><b>Cloudflare</b> (desde el ordenador): sube el programa de <code>cloud/google-home</code> con <code>npx wrangler deploy</code> y guarda la clave con <code>npx wrangler secret put FC_SECRET</code> (la clave está en «Ver los datos»).</li>
+          <li>Copia aquí arriba la dirección <code>https://calendario-voz….workers.dev</code> que te da y pulsa <b>Guardar</b>. Debe salir ✅.</li>
+          <li><b>Google</b>: en <b>console.home.google.com</b> → tu proyecto → <i>Añadir integración cloud-to-cloud</i>, y rellena con los datos de «Ver los datos».</li>
+          <li>En la app <b>Google Home</b> → <b>＋</b> → <i>Dispositivo</i> → <i>Funciona con Google</i> → busca <b>[test] Calendario familiar</b> y escribe el PIN de la familia.</li>
+        </ol>`;
       const vtips = ['enséñame el calendario', 'pon las fotos', 'manda un aviso: bajad a cenar', 'a dormir', 'enciende la tele'];
       return html`<section class="sec glass"><header><h2>🎤 Desde el móvil</h2></header>
           ${voiceBox()}
           <div class="mchips">${vtips.map(t => html`<button class="mchip" data-vtry="${t}"><span>«${t}»</span></button>`)}</div>
           <small class="muted">Aquí sí puedes mandar avisos con cualquier texto: «manda un aviso: …», «avisa de que …», «di que …».</small></section>
+        <section class="sec glass"><header><h2>☁️ Google Home sin límites</h2><span class="chip">Cloudflare</span></header>${clh}</section>
         <section class="sec glass"><header><h2>🏠 Google Home</h2><span class="chip">TRIGGERcmd</span></header>${tch}</section>
         <details class="sec glass vz-alt"${vc.matter ? ' open' : ''}><summary>🧪 Otra forma: Matter (directo por la WiFi)</summary>
           <header><h2>Matter</h2>${vc.matter ? html`<label class="switch"><input type="checkbox" checked data-vmatteroff="1"><span></span></label>` : ''}</header>

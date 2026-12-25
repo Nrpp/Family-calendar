@@ -418,3 +418,9 @@ button.mchip { border: 0; background: none; padding: 0; font: inherit; color: in
 .vz-alt > summary { cursor: pointer; font-weight: 600; padding: .2rem 0; }
 .vz-alt[open] > summary { margin-bottom: .6rem; }
 .vz-steps code { font-size: .82em; word-break: break-all; }
+
+.vz-cloud { display: flex; gap: .5rem; }
+.vz-cloud input { flex: 1; min-width: 0; }
+.vz-kv { display: grid; grid-template-columns: 8.5rem 1fr; gap: .5rem; align-items: center; margin: .3rem 0; font-size: .85rem; }
+.vz-kv small { display: block; opacity: .6; font-size: .72rem; }
+.vz-copy { all: unset; cursor: pointer; font-family: ui-monospace, monospace; font-size: .78rem; word-break: break-all; padding: .45rem .6rem; border-radius: .6rem; background: rgba(0,0,0,.06); }

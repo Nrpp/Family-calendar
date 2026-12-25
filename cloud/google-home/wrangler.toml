@@ -1,0 +1,14 @@
+# Google Home propio para el calendario familiar (Cloudflare Workers, plan gratis)
+# Subir:  npx wrangler deploy      Clave:  npx wrangler secret put FC_SECRET
+name = "calendario-voz"
+main = "src/worker.js"
+compatibility_date = "2025-09-01"
+workers_dev = true
+
+[[durable_objects.bindings]]
+name = "HOUSE"
+class_name = "House"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["House"]

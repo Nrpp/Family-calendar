@@ -750,8 +750,13 @@ setInterval(() => {
 }, 30000);
 
 const triggercmd = require('./triggercmd').createTriggerCmd({ port: PORT, log: t => console.log('   ' + t) });
-const voice = require('./voice').createVoice({ store, dataDir: store.DATA_DIR, broadcast: m => broadcast(m), log: t => console.log('   ' + t), extra: () => ({ tc: triggercmd.state() }),
+let cloud = null;
+const voice = require('./voice').createVoice({ store, dataDir: store.DATA_DIR, broadcast: m => broadcast(m), log: t => console.log('   ' + t), extra: () => ({ tc: triggercmd.state(), cloud: cloud ? cloud.state() : {} }),
   act: { nav: view => broadcast({ t: 'nav', view }), screen: mode => broadcast({ t: 'screen', mode }), announce: m => doAnnounce(m), tv: x => (x === 'off' ? tv.off() : tv.on()) } });
+// Google Home propio (Cloudflare Worker de cloud/google-home): la Raspberry se conecta hacia fuera
+cloud = require('./cloudvoice').createCloudVoice({ store, getUrl: () => (S().settings.voice || {}).cloudUrl, buttons: () => voice.buttons(),
+  press: b => voice.run(b, 'Google Home'), checkPin: pin => /^\d{4,8}$/.test(pin) && pin === String(S().settings.pin || ''),
+  onState: () => voice.publish(), log: t => console.log('   ' + t) });
 // La pantalla de la Raspberry (kiosk) avisa cada 30 s de que sigue viva: lo usa el vigilante de kiosk.sh
 let displayAlive = 0;
 const BOOT = Date.now();
@@ -782,7 +787,7 @@ function handleMessage(ws, m) {
         if (m.patch.location) refreshWeather();
         if (m.patch.icsFeeds) refreshIcs();
         if (m.patch.presence) presence.refresh();
-        if (m.patch.voice) { voice.refresh(); triggercmd.syncSoon(voice.buttons, voice.publish); }
+        if (m.patch.voice) { voice.refresh(); triggercmd.syncSoon(voice.buttons, voice.publish); cloud.refresh(); }
         if ('photoFolder' in m.patch) usb.setFolder(m.patch.photoFolder).then(() => { broadcastCol('photos'); broadcast({ t: 'photofolder', status: usb.status() }); });
       }
     }
@@ -867,6 +872,7 @@ function handleAct(ws, m) {
     case 'announce': doAnnounce(m, ws.token && store.secrets.tokens[ws.token] ? devId(ws.token) : null); return;
     // ---- control por voz
     case 'voiceState': reply({ t: 'voice', s: voice.snapshot() }); return;
+    case 'cloudInfo': reply({ t: 'cloudInfo', info: cloud.info() }); return;
     case 'voiceCmd': {
       const a = voice.parse(m.text);
       if (!a) return reply({ t: 'voiceRes', ok: false, said: String(m.text || '').slice(0, 200), text: 'No lo he entendido 🤔' });
@@ -1057,6 +1063,7 @@ server.listen(PORT, () => {
   console.log(`   Mando:    ${remoteUrl()}   (PIN: ${S().settings.pin})\n`);
   refreshWeather();
   voice.buttons(); // crea las órdenes de ejemplo la primera vez
+  cloud.refresh();
   triggercmd.syncSoon(voice.buttons, voice.publish); setInterval(() => triggercmd.syncSoon(voice.buttons, voice.publish), 5 * 60e3); // por si instalas el agente luego
   // Google Home espera a que la pantalla haya arrancado (en la Pi 3 cargar las dos cosas a la vez agota la memoria)
   const waitScreen = () => (displayAlive && Date.now() - displayAlive < 60e3 && Date.now() - BOOT > 45e3) || Date.now() - BOOT > 4 * 60e3 ? voice.start() : setTimeout(waitScreen, 10e3);

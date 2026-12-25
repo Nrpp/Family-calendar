@@ -237,6 +237,25 @@ el cambio de hora…); se puede desactivar en cada uno.
     arrancando cuando la pantalla ya está lista; se anuncia solo por la red de casa, no por Tailscale/VPN) y guarda el
     emparejamiento en `data/matter`. Necesita IPv6 en la red de casa (viene activado en Raspberry Pi OS).
 
+### Google Home sin límites (Cloudflare Workers, gratis)
+
+`cloud/google-home` es un Worker de Cloudflare con una integración propia de Google Home (cloud-to-cloud, en modo
+prueba, solo para tu cuenta). La Raspberry se conecta ella hacia el Worker (`server/cloudvoice.js`, WebSocket saliente):
+en casa no se abre nada. Cada orden de *Control por voz* es un interruptor, sin límite de órdenes por minuto. Para
+vincular la cuenta de Google se pide el PIN de la familia (lo comprueba la Raspberry). Todos los datos que hay que
+copiar salen en la app: *Control por voz → 🔑 Ver los datos para Cloudflare y Google*.
+
+En el ordenador (Node.js instalado), dentro de `cloud/google-home`:
+
+```
+npx wrangler login
+npx wrangler deploy
+npx wrangler secret put FC_SECRET
+```
+
+Luego pega la dirección `https://calendario-voz.….workers.dev` en la app, crea la integración cloud-to-cloud en
+console.home.google.com con los datos de la app (icono: `cloud/google-home/icono.png`) y vincúlala en Google Home.
+
 ### Google Home con TRIGGERcmd (recomendado en la Pi 3)
 
 Cada orden de *Control por voz* se convierte en un comando del agente de [TRIGGERcmd](https://triggercmd.com)
