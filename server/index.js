@@ -94,6 +94,7 @@ function tokenOf(req, url) {
   return url.searchParams.get('token') || parseCookies(req).fc_token || (req.headers.authorization || '').replace(/^Bearer /, '');
 }
 
+function FC_ymd() { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
 function FC_familyTitle() { const st = S().settings || {}; const sur = String(st.familySurname || '').trim(); return sur ? 'Familia ' + sur : (st.familyName || 'Familia'); }
 function isAuthed(req, url) {
   if (isLocal(req)) return true;
@@ -304,6 +305,14 @@ async function handleApi(req, res, url) {
 
   if (!isAuthed(req, url)) return send(res, 401, { error: 'No autorizado' });
   { const t = tokenOf(req, url); if (store.secrets.tokens[t]) touch(t, req); }
+  // Copia de seguridad: todo menos el PIN y las claves
+  if (p === '/api/backup' && req.method === 'GET') {
+    const out = JSON.parse(JSON.stringify(store.state));
+    if (out.settings) { delete out.settings.pin; delete out.settings.wifi; delete out.settings.publicUrl; }
+    audit('backup', req);
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Disposition': `attachment; filename="calendario-familiar-${FC_ymd()}.json"`, 'Cache-Control': 'no-store' });
+    return res.end(JSON.stringify(out, null, 1));
+  }
 
   // Desde Internet solo se ofrece el mando: nada que sea propio de la pantalla
   if (viaProxy(req) && (p === '/api/pairqr' || p === '/api/wifiqr' || p === '/api/export' || p === '/api/import')) return send(res, 403, { error: 'Solo desde casa' });

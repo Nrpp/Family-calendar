@@ -395,11 +395,193 @@
     },
 
     mas() {
+      if (sub.mas && sub.mas.startsWith('h-')) return html`<button class="btn glass press sm" style="align-self:flex-start" data-sub="mas|casa">‹ Herramientas</button>${hPage(sub.mas.slice(2))}`;
+      if (sub.mas === 'casa') return html`<button class="btn glass press sm" style="align-self:flex-start" data-sub="mas|">‹ Volver</button>${hHome()}`;
+      if (sub.mas === 'buscar') return html`<button class="btn glass press sm" style="align-self:flex-start" data-sub="mas|">‹ Volver</button>${hSearchPage()}`;
+      if (sub.mas === 'copia') return html`<button class="btn glass press sm" style="align-self:flex-start" data-sub="mas|">‹ Volver</button>${hBackupPage()}`;
       if (sub.mas) return html`<button class="btn glass press sm" style="align-self:flex-start" data-sub="mas|">‹ Volver</button>${(MASP[sub.mas] || (() => ''))()}`;
-      return html`<div class="grid2">${MAS.map(x => html`<button class="tile glass press" data-sub="mas|${x.id}"><i>${x.icon}</i>${x.label}</button>`)}</div>
+      const hn = H.dueList(S()).length + H.doses(S()).filter(d => !d.taken && d.at < new Date()).length;
+      return html`<button class="tile glass press h-big" data-sub="mas|casa"><i>🧰</i><span>Herramientas de casa<br><small class="muted">Despensa, medicinas, recibos, plantas, coche, gastos…</small></span>${hn ? html`<b class="h-badge">${hn}</b>` : ''}</button>
+        <div class="grid2">${MAS.map(x => html`<button class="tile glass press" data-sub="mas|${x.id}"><i>${x.icon}</i>${x.label}</button>`)}</div>
         <section class="sec glass"><div class="muted">💬 ${FC.questionOfDay()}</div></section>`;
     }
   };
+
+  // ---------------------------------------------------------------- herramientas de casa (public/shared/house.js)
+  const H = window.FCH;
+  const hItems = tool => {
+    const list = (S()[tool.col] || []).slice();
+    const due = i => { const d = tool.due && tool.due(i); return d && d.date && !isNaN(d.date) ? +d.date : Infinity; };
+    list.sort(tool.sort || ((a, b) => (tool.done ? !!tool.done(a) - !!tool.done(b) : 0) || due(a) - due(b) || (b.created || 0) - (a.created || 0)));
+    return list;
+  };
+  const hDue = (tool, i) => {
+    if (!tool.due) return null;
+    const d = tool.due(i); if (!d || !d.date || isNaN(d.date)) return null;
+    const days = daysBetween(startOfDay(new Date()), d.date);
+    const x = { date: d.date, days, word: d.word, exact: d.exact, warn: d.warn };
+    return { txt: H.dueText(x), cls: days < 0 || (d.exact && d.date < new Date()) ? 'bad' : days <= d.warn ? 'warn' : '', far: days > d.warn };
+  };
+  const hLabel = (a, i) => typeof a.l === 'function' ? a.l(i, me) : a.l;
+  function hCtx(tool, i) {
+    return {
+      me, toast, ask: q => confirm(q), prompt: (q, d) => prompt(q, d),
+      patch: p => FC.update(tool.col, i.id, p),
+      remove: () => FC.remove(tool.col, i.id),
+      shop: (text, qty) => FC.add('shopping', { text: String(text).slice(0, 80), qty: qty || '', cat: 'otros', done: false }),
+      meal: (date, slot, text) => { const ex = (S().meals || []).find(m => m.date === date && m.slot === slot); if (ex) FC.update('meals', ex.id, { text }); else FC.add('meals', { date, slot, text }); }
+    };
+  }
+  function hRow(tool, i) {
+    const due = hDue(tool, i), done = tool.done && tool.done(i);
+    const sub = tool.sub ? tool.sub(i, me) : '';
+    const acts = (tool.acts || []).filter(a => !a.show || a.show(i, me));
+    const extra = tool.extra === 'checklist' ? html`<div class="h-check">${H.lines(i.items).map(l => html`<label class="h-cl ${(i.checked || {})[l] ? 'on' : ''}"><input type="checkbox" data-hcheck="${i.id}" value="${l}" ${(i.checked || {})[l] ? 'checked' : ''}><span>${l}</span></label>`)}
+        <button class="btn sm glass press" data-hact="${tool.id}|${i.id}|reset">↺ Empezar de nuevo</button></div>` : '';
+    const link = i.url && /^https?:\/\//.test(i.url) ? html` <a href="${i.url}" target="_blank" rel="noopener">🔗</a>` : '';
+    const tel = i.tel ? html` <a class="btn sm glass press" href="tel:${String(i.tel).replace(/[^\d+]/g, '')}">📞 Llamar</a>` : '';
+    return html`<div class="h-item ${done ? 'is-done' : ''}">
+      <div class="row"><span class="grow"><span class="t ${done ? 'done-text' : ''}">${H.titleOf(tool, i, me)}</span>${link}${sub ? html`<br><small class="muted">${sub}</small>` : ''}${due && !done ? html`<br><span class="h-due ${due.cls}">${due.far ? '📆 ' : due.cls === 'bad' ? '🔴 ' : '🟠 '}${due.txt}</span>` : ''}</span>
+        <div class="acts"><button data-hedit="${tool.id}|${i.id}" title="Editar">✎</button><button data-hact="${tool.id}|${i.id}|del" title="Borrar">✕</button></div></div>
+      ${tool.progress ? html`<div class="progress"><i style="width:${Math.round(tool.progress(i) * 100)}%"></i></div>` : ''}
+      ${i.notes && tool.id !== 'documentos' ? html`<small class="muted h-notes">${i.notes}</small>` : ''}
+      ${i.steps ? html`<details><summary class="muted">Ver la receta</summary><small>${H.lines(i.ingredients).map(x => '• ' + x).join('\n')}</small><p>${i.steps}</p></details>` : ''}
+      ${acts.length || tel ? html`<div class="h-acts">${acts.map(a => html`<button class="btn sm glass press" data-hact="${tool.id}|${i.id}|${a.id}">${hLabel(a, i)}</button>`)}${tel}</div>` : ''}
+      ${extra}</div>`;
+  }
+  function hExtra(tool) {
+    const st = S();
+    if (tool.id === 'medicinas') {
+      const ds = H.doses(st);
+      return ds.length ? html`<section class="sec glass"><header><h2>💊 Tomas de hoy</h2></header>${ds.map(d => { const m = mem(d.med.member), late = !d.taken && d.at < new Date();
+        return html`<button class="item press h-dose ${d.taken ? 'on' : late ? 'late' : ''}" data-hdose="${d.med.id}|${d.time}"><span class="check ${d.taken ? 'on' : ''}"></span><b>${d.time}</b><span class="grow">${d.med.text}${d.med.dose ? ' · ' + d.med.dose : ''}<br><small class="muted">${m ? m.emoji + ' ' + m.name : 'Todos'}${late ? ' · ⏰ ¡pendiente!' : ''}</small></span></button>`; })}</section>` : '';
+    }
+    if (tool.extra === 'balances') {
+      const bal = H.balances(st), pays = H.settle(bal);
+      if (!(st.expenses || []).length) return '';
+      return html`<section class="sec glass"><header><h2>⚖️ Cuentas</h2></header>
+        ${(st.members || []).map(m => html`<div class="row">${avatar(m, 'sm')}<span class="grow">${m.name}</span><b style="color:${bal[m.id] > 0.004 ? 'var(--good)' : bal[m.id] < -0.004 ? 'var(--bad)' : 'inherit'}">${bal[m.id] > 0.004 ? 'le deben ' : bal[m.id] < -0.004 ? 'debe ' : ''}${H.euro(Math.abs(bal[m.id] || 0))}</b></div>`)}
+        ${pays.length ? html`<div class="tag">Para quedar en paz</div>${pays.map(p => html`<div class="row">💸 <b>${(mem(p.from) || {}).name}</b> paga <b>${H.euro(p.amount)}</b> a <b>${(mem(p.to) || {}).name}</b></div>`)}
+        <button class="btn glass press" data-hbulk="gastos|settle">✔️ Ya hemos saldado: empezar de cero</button>` : html`<div class="muted">Estáis en paz ✨</div>`}</section>`;
+    }
+    if (tool.extra === 'piggy') {
+      return html`<section class="sec glass"><header><h2>🐷 Saldos</h2></header>${(st.members || []).map(m => html`<div class="row">${avatar(m, 'sm')}<span class="grow">${m.name}</span><b>${H.euro(H.piggy(st, m.id))}</b><button class="btn sm glass press" data-hbulk="hucha|pay|${m.id}">＋ Paga</button></div>`)}</section>`;
+    }
+    return '';
+  }
+  function hPage(id) {
+    const tool = H.BY_ID[id]; if (!tool) return '';
+    const items = hItems(tool), past = tool.past ? items.filter(tool.past) : [], cur = tool.past ? items.filter(i => !tool.past(i)) : items;
+    return html`<section class="sec glass"><header><h2>${tool.icon} ${tool.label}</h2><button class="btn sm glass press primary" data-hadd="${tool.id}">＋ Añadir</button></header>
+        <p class="muted" style="margin:0">${tool.hint}</p>
+        <div class="row" style="gap:.4rem;flex-wrap:wrap">${items.length ? html`<button class="btn sm glass press" data-hshare="${tool.id}">📤 Compartir</button>` : ''}${tool.bulk && items.length ? html`<button class="btn sm glass press" data-hbulk="${tool.id}|bulk">${tool.bulk.l}</button>` : ''}</div></section>
+      ${hExtra(tool)}
+      <section class="sec glass">${cur.length ? cur.map(i => hRow(tool, i)) : html`<div class="empty">Nada todavía. Pulsa «＋ Añadir».</div>`}</section>
+      ${past.length ? html`<section class="sec glass"><header><h2>📜 Historial</h2></header>${past.slice().reverse().map(i => hRow(tool, i))}</section>` : ''}`;
+  }
+  function hHome() {
+    const st = S(), due = H.dueList(st), ds = H.doses(st).filter(d => !d.taken && d.at < new Date(Date.now() + 3600e3)), bins = H.binsToday(st);
+    const cs = c => (st[H.BY_ID[c] ? H.BY_ID[c].col : c] || []).length;
+    return html`${due.length || ds.length || bins.length ? html`<section class="sec glass"><header><h2>⏰ Pendientes de casa</h2></header>
+        ${bins.length ? html`<div class="row">🗑️ <span class="grow">Esta noche: <b>${bins.map(b => b.text).join(', ')}</b></span></div>` : ''}
+        ${ds.map(d => html`<button class="item press" data-hdose="${d.med.id}|${d.time}"><span class="check"></span><span class="grow">💊 ${d.time} · ${d.med.text}${(mem(d.med.member) || {}).name ? ' · ' + mem(d.med.member).name : ''}</span></button>`)}
+        ${due.slice(0, 8).map(x => html`<button class="item press" data-sub="mas|h-${x.tool.id}"><span>${x.tool.icon}</span><span class="grow">${x.title}<br><small class="h-due ${x.days < 0 ? 'bad' : 'warn'}">${H.dueText(x)}</small></span><b>›</b></button>`)}</section>` : ''}
+      ${H.GROUPS.map(([g, gl]) => html`<section class="sec glass"><header><h2>${gl}</h2></header><div class="h-grid">${H.TOOLS.filter(t => t.group === g).map(t => html`<button class="h-tile press" data-sub="mas|h-${t.id}"><i>${t.icon}</i><span>${t.label}</span>${cs(t.id) ? html`<small>${cs(t.id)}</small>` : ''}</button>`)}</div></section>`)}
+      <section class="sec glass"><header><h2>🔔 Avisos de casa</h2></header>
+        <p class="muted" style="margin:0">Lo que vence o toca avisa al móvil (actívalo en <i>Avisos al móvil</i>). Las medicinas y los recordatorios, a su hora.</p>
+        ${[['hour', 'Avisar de lo que vence a las', '09:00'], ['binTime', 'Avisar de la basura a las', '20:30'], ['summary', 'Resumen del día a las', '']].map(([k, l, d]) => html`<label class="field">${l}<select data-hset="${k}">${(k === 'summary' ? [''] : []).concat(['07:00', '07:30', '08:00', '08:30', '09:00', '10:00', '12:00', '14:00', '18:00', '19:00', '20:00', '20:30', '21:00', '22:00']).map(h => html`<option value="${h}" ${((st.settings.house || {})[k] ?? d) === h ? 'selected' : ''}>${h || 'No mandar resumen'}</option>`)}</select></label>`)}
+      </section>`;
+  }
+  function hSearchPage() {
+    return html`<section class="sec glass"><header><h2>🔍 Buscar en todo</h2></header>
+      <input type="search" data-hsearch placeholder="Dentista, adornos, lentejas, ITV…" autocomplete="off" value="${hq}">
+      <div id="h-results">${hResults(hq)}</div></section>`;
+  }
+  let hq = '';
+  function hResults(q) {
+    const r = H.search(S(), q);
+    if (!q || q.trim().length < 2) return html`<p class="muted">Busca en el calendario, las notas, la compra, el menú y todas las herramientas de casa.</p>`;
+    if (!r.length) return html`<p class="muted">No encuentro nada con «${q}».</p>`;
+    return html`${r.map((x, n) => html`<button class="item press" data-hgo="${n}"><span class="grow"><span class="t">${x.title}</span><br><small class="muted">${x.sub}</small></span><b>›</b></button>`)}`;
+  }
+  function hBackupPage() {
+    return html`<section class="sec glass"><header><h2>💾 Copia de seguridad</h2></header>
+      <p class="muted" style="margin:0">Descarga todo (calendario, notas, listas, herramientas…) en un archivo. Guárdalo en tu móvil o en la nube por si un día se estropea la tarjeta de la Raspberry. No incluye el PIN ni las claves.</p>
+      <a class="btn glass press primary block" href="/api/backup" download>⬇️ Descargar la copia</a>
+      <small class="muted">Para recuperarla, copia el archivo como <code>data/db.json</code> en la Raspberry (con el calendario parado).</small></section>`;
+  }
+  function hSheet(tool, it) {
+    const isNew = !it; it = it || {};
+    const defv = f => f.def === 'today' ? ymd(new Date()) : f.def === 'me' ? me : f.def === 'hour' ? FC.localStr(new Date(Math.ceil(Date.now() / 1800e3) * 1800e3 + 1800e3)) : '';
+    const v = f => it[f.k] != null ? it[f.k] : isNew ? defv(f) : '';
+    const field = f => {
+      const req = f.req ? 'required' : '';
+      if (f.t === 'area') return html`<label class="field">${f.l}<textarea name="${f.k}" rows="4" placeholder="${f.ph || ''}" ${req}>${v(f)}</textarea></label>`;
+      if (f.t === 'select') return html`<label class="field">${f.l}<select name="${f.k}">${f.opts.map(o => html`<option ${v(f) === o ? 'selected' : ''}>${o}</option>`)}</select></label>`;
+      if (f.t === 'member') return html`<label class="field">${f.l}<select name="${f.k}" ${req}>${f.noAll ? '' : html`<option value="">Todos</option>`}${(S().members || []).map(m => html`<option value="${m.id}" ${v(f) === m.id ? 'selected' : ''}>${m.emoji} ${m.name}</option>`)}</select></label>`;
+      if (f.t === 'members') return html`<div class="tag">${f.l}</div>${memberChips(f.k, v(f) || [])}`;
+      if (f.t === 'days') return html`<div class="tag">${f.l}</div><div class="mchips">${[1, 2, 3, 4, 5, 6, 0].map(d => html`<label class="mchip"><input type="checkbox" name="${f.k}" value="${d}" ${(v(f) || []).map(Number).includes(d) ? 'checked' : ''}><span>${H.WD[d]}</span></label>`)}</div>`;
+      const type = { date: 'date', datetime: 'datetime-local', num: 'number', money: 'text', url: 'url', tel: 'tel' }[f.t] || 'text';
+      return html`<label class="field">${f.l}<input name="${f.k}" type="${type}" ${f.t === 'money' ? raw('inputmode="decimal"') : f.t === 'num' ? raw('inputmode="decimal" step="any"') : ''} value="${v(f)}" placeholder="${f.ph || ''}" maxlength="${f.t === 'url' ? 400 : 120}" ${req}></label>`;
+    };
+    sheet(html`<h2>${tool.icon} ${isNew ? 'Añadir' : 'Editar'} · ${tool.label}</h2><form class="col">${tool.fields.map(field)}
+      <button class="btn glass press primary block">${isNew ? 'Añadir' : 'Guardar'}</button><button type="button" class="btn glass press block" data-close>Cancelar</button></form>`,
+    fd => {
+      const item = {};
+      for (const f of tool.fields) {
+        if (f.t === 'members' || f.t === 'days') item[f.k] = fd.getAll(f.k).map(x => f.t === 'days' ? +x : x);
+        else { let x = String(fd.get(f.k) || '').trim(); if (f.t === 'money' || f.t === 'num') x = x ? String(H.num(x)) : ''; if (f.t === 'url' && x && !/^https?:\/\//.test(x)) x = 'https://' + x; item[f.k] = x.slice(0, f.t === 'area' ? 4000 : 400); }
+      }
+      if (tool.id === 'medicinas' && !H.times(item.times).length) { toast('Pon al menos una hora, como 08:00'); return false; }
+      if (isNew) { item.by = tool.id === 'deseos' ? '' : undefined; item.author = me; FC.add(tool.col, item); toast(`${tool.icon} Añadido`); }
+      else FC.update(tool.col, it.id, item);
+    });
+  }
+  function hShare(tool) {
+    const text = `${tool.icon} ${tool.label}\n` + hItems(tool).filter(i => !(tool.done && tool.done(i))).map(i => { const d = hDue(tool, i); const s = tool.sub ? tool.sub(i, me) : ''; return `• ${H.titleOf(tool, i, me)}${s ? ' (' + s + ')' : ''}${d && !d.far ? ' — ' + d.txt : ''}`; }).join('\n');
+    if (navigator.share) navigator.share({ text }).catch(() => {});
+    else if (navigator.clipboard) navigator.clipboard.writeText(text).then(() => toast('Copiado: pégalo en WhatsApp 📋'));
+    else prompt('Copia esto:', text);
+  }
+  document.addEventListener('click', e => {
+    const t = e.target.closest('[data-hadd],[data-hedit],[data-hact],[data-hdose],[data-hshare],[data-hbulk],[data-hgo]'); if (!t) return;
+    const d = t.dataset, st = S();
+    if (d.hadd) return hSheet(H.BY_ID[d.hadd]);
+    if (d.hshare) return hShare(H.BY_ID[d.hshare]);
+    if (d.hgo) {
+      const x = H.search(st, hq)[+d.hgo]; if (!x) return;
+      if (x.kind === 'tool') sub.mas = 'h-' + x.tool.id;
+      else if (x.kind === 'event') { tab = 'agenda'; }
+      else if (x.kind === 'note') tab = 'notas';
+      else { tab = 'hogar'; sub.hogar = x.kind === 'chore' ? 'tareas' : x.kind === 'meal' ? 'menu' : 'compra'; }
+      localStorage.setItem('fc_tab', tab); $('#page').scrollTop = 0; return render();
+    }
+    if (d.hdose) {
+      const [id, tm] = d.hdose.split('|'), m = (st.meds || []).find(x => x.id === id); if (!m) return;
+      const k = ymd(new Date()), cur = ((m.taken || {})[k] || []).slice(), on = cur.includes(tm);
+      FC.update('meds', id, { taken: { [k]: on ? cur.filter(x => x !== tm) : cur.concat(tm) } }); FC.play('pop');
+      if (!on) toast(`💊 ${m.text} de las ${tm}: tomada`);
+      return;
+    }
+    if (d.hbulk) {
+      const [tid, kind, arg] = d.hbulk.split('|'), tool = H.BY_ID[tid];
+      if (kind === 'bulk') tool.bulk.run(hItems(tool), hCtx(tool, {}));
+      else if (kind === 'settle') { if (confirm('¿Borrar todos los gastos y empezar de cero?')) (st.expenses || []).forEach(x => FC.remove('expenses', x.id)); }
+      else if (kind === 'pay') { const v = prompt(`¿Cuánto le das a ${(mem(arg) || {}).name}? (€)`, (st.settings.house || {}).allowance || '5'); if (v != null && H.num(v)) { FC.add('piggy', { member: arg, amount: String(H.num(v)), text: 'Paga' }); FC.merge('settings', { house: { allowance: String(H.num(v)) } }); toast('🐷 ¡Paga añadida!'); } }
+      return;
+    }
+    const [tid, id, act] = (d.hedit || d.hact).split('|'), tool = H.BY_ID[tid], it = (st[tool.col] || []).find(x => x.id === id); if (!it) return;
+    if (d.hedit) return hSheet(tool, it);
+    if (act === 'del') { if (confirm(`¿Borrar «${H.titleOf(tool, it, me)}»?`)) FC.remove(tool.col, id); return; }
+    if (act === 'reset') return FC.update(tool.col, id, { checked: null });
+    const a = (tool.acts || []).find(x => x.id === act); if (a) { a.run(it, hCtx(tool, it)); FC.play('pop'); }
+  });
+  document.addEventListener('change', e => {
+    const t = e.target;
+    if (t.dataset.hcheck) { const it = (S().packing || []).find(x => x.id === t.dataset.hcheck); if (it) FC.update('packing', it.id, { checked: { [t.value]: t.checked ? 1 : null } }); }
+    else if (t.dataset.hset) FC.merge('settings', { house: { [t.dataset.hset]: t.value } });
+  });
+  document.addEventListener('input', e => { if (e.target.dataset && 'hsearch' in e.target.dataset) { hq = e.target.value; const r = $('#h-results'); if (r) r.innerHTML = hResults(hq).s; } });
 
   const MAS = [
     { id: 'fotos', icon: '🖼️', label: 'Fotos' }, { id: 'votos', icon: '🗳️', label: 'Votaciones' },
@@ -407,6 +589,7 @@
     { id: 'pizarras', icon: '🖼️', label: 'Pizarras guardadas' }, { id: 'seguridad', icon: '🔐', label: 'Móviles y accesos' },
     { id: 'avisos', icon: '🔔', label: 'Avisos al móvil' }, { id: 'presencia', icon: '📡', label: '¿Quién está en casa?' },
     { id: 'sonidos', icon: '🔊', label: 'Sonidos y altavoz' }, { id: 'tele', icon: '📺', label: 'Tele' },
+    { id: 'buscar', icon: '🔍', label: 'Buscar en todo' }, { id: 'copia', icon: '💾', label: 'Copia de seguridad' },
     { id: 'ajustes', icon: '⚙️', label: 'Ajustes' }
   ];
   const MASP = {
@@ -574,6 +757,8 @@
           ${pushSt.on ? '' : html`<small class="muted">Activa los avisos para elegir.</small>`}
           ${tgl('rain', p.rain !== false, '☔ Si va a llover o nevar', `Cada mañana a las ${s.rainTime || '07:30'}, solo si hace falta paraguas`)}
           ${tgl('announce', p.announce !== false, '📣 Avisos de casa', '«¡A cenar!», «Salimos en 5 min»…')}
+          ${tgl('house', p.house !== false, '🧰 Cosas de casa', 'Lo que caduca o vence, medicinas, recordatorios, basura')}
+          ${tgl('summary', p.summary !== false, '☀️ Resumen del día', 'Si está activado en Herramientas de casa')}
           ${tgl('arrive', p.arrive !== false, '🏡 Al llegar a casa', '«¡Bienvenida, Ana!» con un botón para parar el aviso de la pantalla')}
           ${types.map(t => tgl('type:' + t.id, !(p.types && p.types[t.id] === false), `${t.emoji} ${t.name}`))}
           ${tgl('others', !!p.others, '👀 También los eventos de los demás', meM() ? `Si está apagado, solo los de ${meM().name} y los de toda la familia` : 'Elige quién eres en el Mando para filtrar')}

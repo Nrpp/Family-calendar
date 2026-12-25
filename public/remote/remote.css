@@ -361,3 +361,29 @@ body.welcoming #app { filter: blur(2px); }
 
 .mchip-b { border: 0; font: inherit; padding: .45rem .8rem; border-radius: 99px; background: rgba(255,255,255,.55); box-shadow: inset 0 0 0 1px rgba(0,0,0,.06); }
 .mchip-b.on { background: rgba(10,132,255,.16); box-shadow: inset 0 0 0 2px rgba(10,132,255,.7); font-weight: 600; }
+
+/* Herramientas de casa */
+.h-big { display: flex; align-items: center; gap: .8rem; text-align: left; padding: 1rem; width: 100%; position: relative; }
+.h-big i { font-size: 2rem; font-style: normal; }
+.h-badge { position: absolute; top: .6rem; right: .8rem; background: #ff3b30; color: #fff; border-radius: 99px; padding: .1rem .55rem; font-size: .85rem; }
+.h-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: .5rem; }
+.h-tile { border: 0; font: inherit; display: flex; flex-direction: column; align-items: center; gap: .2rem; padding: .7rem .3rem; border-radius: 18px; background: rgba(255,255,255,.5); position: relative; font-size: .82rem; text-align: center; color: inherit; }
+.h-tile i { font-size: 1.7rem; font-style: normal; }
+.h-tile small { position: absolute; top: .3rem; right: .45rem; font-size: .7rem; opacity: .6; }
+.h-item { padding: .7rem 0; border-bottom: 1px solid rgba(0,0,0,.06); display: flex; flex-direction: column; gap: .4rem; }
+.h-item:last-child { border-bottom: 0; }
+.h-item.is-done { opacity: .55; }
+.h-acts { display: flex; flex-wrap: wrap; gap: .4rem; }
+.h-due { font-size: .8rem; font-weight: 600; color: #b26a00; }
+.h-due.bad { color: #d70015; }
+.h-notes { white-space: pre-wrap; }
+.h-check { display: flex; flex-direction: column; gap: .25rem; }
+.h-cl { display: flex; gap: .5rem; align-items: center; padding: .3rem .5rem; border-radius: 10px; background: rgba(255,255,255,.4); }
+.h-cl.on span { text-decoration: line-through; opacity: .6; }
+.h-dose.on { opacity: .55; }
+.h-dose.late { box-shadow: inset 0 0 0 2px rgba(255,59,48,.5); }
+.h-item details small { white-space: pre-wrap; display: block; margin: .3rem 0; }
+.h-item details p { white-space: pre-wrap; margin: .3rem 0 0; font-size: .9rem; }
+button.item { width: 100%; border: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.h-item .acts { display: flex; gap: .3rem; margin-left: auto; }
+.h-item .acts button { border: 0; background: rgba(0,0,0,.06); width: 2rem; height: 2rem; border-radius: 50%; display: grid; place-items: center; cursor: pointer; color: inherit; font: inherit; }

@@ -18,6 +18,9 @@ const LISTS = [
   'members', 'events', 'notes', 'boards', 'chores', 'rewards', 'pointsLog',
   'shopping', 'meals', 'countdowns', 'polls', 'capsules', 'photos', 'timers',
   'routines', 'gratitude', 'extEvents'
+,
+  // herramientas de casa (public/shared/house.js)
+  'pantry', 'staples', 'plants', 'maint', 'pets', 'car', 'stash', 'loans', 'bins', 'meds', 'medkit', 'health', 'docs', 'bills', 'expenses', 'piggy', 'wishes', 'recipes', 'movies', 'plans', 'books', 'packing', 'school', 'habits', 'goals', 'reminders', 'contacts'
 ];
 const OBJECTS = ['settings', 'board', 'moods', 'statuses'];
 

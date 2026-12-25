@@ -363,3 +363,5 @@ html:not(.light) .saver.nophotos.away { background: radial-gradient(120% 90% at 
 .now-name { flex: none; font-size: .92rem; }
 .now-mood { font-size: 1.35rem; flex: none; line-height: 1; }
 .now-msg { flex: 1; min-width: 0; font-size: .9rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.h-bad { color: #ff453a; font-weight: 700; }

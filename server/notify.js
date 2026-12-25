@@ -12,6 +12,8 @@ function loadCore() {
   ctx.window = ctx;
   vm.createContext(ctx);
   vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'public', 'shared', 'core.js'), 'utf8'), ctx);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'public', 'shared', 'house.js'), 'utf8'), ctx);
+  ctx.FC.H = ctx.FCH;
   return ctx.FC;
 }
 const FC = loadCore();
@@ -37,7 +39,7 @@ function createNotifier({ store, getWeather, log = () => {}, onAlert = () => {} 
     return /^https:\/\//.test(u) ? u : 'mailto:avisos@calendario-familiar.invalid';
   }
 
-  const DEFAULT_PREFS = { rain: true, announce: true, arrive: true, others: false, types: {} };
+  const DEFAULT_PREFS = { rain: true, announce: true, arrive: true, house: true, summary: true, others: false, types: {} };
 
   function subscribe(sub, { dev, member, ua, prefs }) {
     if (!sub || typeof sub.endpoint !== 'string' || !/^https:\/\//.test(sub.endpoint) || !sub.keys || !sub.keys.p256dh || !sub.keys.auth) throw new Error('Suscripción no válida');
@@ -54,7 +56,7 @@ function createNotifier({ store, getWeather, log = () => {}, onAlert = () => {} 
   function cleanPrefs(p) {
     const types = {};
     for (const [k, v] of Object.entries(p.types || {})) if (/^[\w-]{1,20}$/.test(k)) types[k] = !!v;
-    return { rain: p.rain !== false, announce: p.announce !== false, arrive: p.arrive !== false, others: !!p.others, types };
+    return { rain: p.rain !== false, announce: p.announce !== false, arrive: p.arrive !== false, house: p.house !== false, summary: p.summary !== false, others: !!p.others, types };
   }
   function findByDev(dev) { return subs().filter(s => s.dev === dev); }
   function unsubscribe(endpoint) {
@@ -160,6 +162,59 @@ function createNotifier({ store, getWeather, log = () => {}, onAlert = () => {} 
     await sendTo(list, Object.assign(msg, { tag: key, kind: 'rain' }));
   }
 
+  // ------------------------------------------------------------------ herramientas de casa
+  const H = FC.H;
+  const hcfg = () => Object.assign({ hour: '09:00', binTime: '20:30', summary: '' }, S().settings.house || {});
+  const forMember = (member, pref) => subs().filter(s => (!s.prefs || s.prefs[pref] !== false) && (!member || !s.member || s.member === member || (s.prefs && s.prefs.others)));
+  const once = async (key, list, msg) => { if (sent()[key]) return 0; sent()[key] = Date.now(); const n = await sendTo(list, msg); log('push', { what: key, n }); return n; };
+  const inWindow = (now, t, mins = 20) => now >= t && now - t < mins * 60e3;
+  async function checkHouse(now) {
+    const st = S(); if (!st || st.settings.notify === false) return;
+    const c = hcfg(), day = FC.ymd(now);
+    // Recordatorios: a su hora
+    for (const r of st.reminders || []) {
+      const at = FC.parseLocal(r.at); if (!at || !inWindow(now, at)) continue;
+      await once(`rem|${r.id}|${r.at}`, forMember(r.member, 'house'), { title: '⏰ ' + r.text, body: 'Recordatorio · toca para verlo', tag: 'rem-' + r.id, urgency: 'high', kind: 'house' });
+    }
+    // Medicinas: a la hora de cada toma, si no está marcada
+    for (const d of H.doses(st, FC.startOfDay(now))) {
+      if (d.taken || !inWindow(now, d.at)) continue;
+      const m = (st.members || []).find(x => x.id === d.med.member);
+      await once(`dose|${d.med.id}|${day}|${d.time}`, forMember(d.med.member, 'house'), { title: `💊 ${d.time} · ${d.med.text}`, body: [m ? 'Para ' + m.name : '', d.med.dose].filter(Boolean).join(' · ') || 'Hora de la toma', tag: 'dose-' + d.med.id, urgency: 'high', kind: 'house' });
+    }
+    // Basura: la tarde que toca
+    const bins = H.binsToday(st, FC.startOfDay(now));
+    if (bins.length && inWindow(now, atTime(now, c.binTime), 30)) await once(`bins|${day}`, forMember('', 'house'), { title: '🗑️ Esta noche toca sacar la basura', body: bins.map(b => b.text).join(', '), tag: 'bins', kind: 'house' });
+    // Lo que vence: una vez al día, al entrar en el margen de aviso y el mismo día
+    if (inWindow(now, atTime(now, c.hour), 30)) {
+      for (const x of H.dueList(st, { now })) {
+        if (x.exact || !(x.days === x.warn || x.days === 0 || (x.days === 1 && x.warn > 1))) continue;
+        const who = x.item.member || '';
+        await once(`due|${x.tool.col}|${x.item.id}|${FC.ymd(x.date)}|${x.days}`, forMember(who, 'house'), { title: `${x.tool.icon} ${x.title}`, body: FC.cap(H.dueText(x)) + ' · ' + x.tool.label, tag: 'due-' + x.item.id, kind: 'house' });
+      }
+    }
+    // Resumen del día
+    if (c.summary && inWindow(now, atTime(now, c.summary), 30) && !sent()['sum|' + day]) {
+      sent()['sum|' + day] = Date.now();
+      const occ = FC.occurrences(FC.allEvents(st), FC.startOfDay(now), FC.addDays(FC.startOfDay(now), 1));
+      const due = H.dueList(st, { now }).filter(x => x.days <= 0), doses = H.doses(st, FC.startOfDay(now)), school = H.schoolToday(st, FC.startOfDay(now));
+      const bySub = new Map();
+      for (const s of subs().filter(s => !s.prefs || s.prefs.summary !== false)) {
+        const mine = o => !(o.ev.memberIds || []).length || !s.member || o.ev.memberIds.includes(s.member);
+        const ev = occ.filter(mine).slice(0, 4).map(o => (o.allDay ? '' : FC.hm(o.start) + ' ') + FC.eventTitle(o));
+        const parts = [ev.length ? '📅 ' + ev.join(', ') : '📅 Nada en la agenda'];
+        const sc = school.filter(x => !s.member || x.member === s.member); if (sc.length) parts.push('🏫 ' + sc.map(x => x.text).join('; '));
+        const md = doses.filter(d => !s.member || !d.med.member || d.med.member === s.member); if (md.length) parts.push(`💊 ${md.length} ${md.length === 1 ? 'toma' : 'tomas'}`);
+        if (due.length) parts.push(`⏰ ${due.length} ${due.length === 1 ? 'cosa vence' : 'cosas vencen'} hoy`);
+        if (bins.length) parts.push('🗑️ ' + bins.map(b => b.text).join(', '));
+        const body = parts.join(' · ');
+        if (!bySub.has(body)) bySub.set(body, []); bySub.get(body).push(s);
+      }
+      const w = getWeather(), t = w && w.daily ? ` · ${Math.round(w.daily.temperature_2m_max[0])}°/${Math.round(w.daily.temperature_2m_min[0])}°` : '';
+      for (const [body, list] of bySub) await sendTo(list, { title: `☀️ Buenos días${t}`, body, tag: 'summary', kind: 'summary' });
+    }
+  }
+
   function prune() {
     const s = sent(), lim = Date.now() - 12 * 864e5;
     let ch = false;
@@ -171,7 +226,7 @@ function createNotifier({ store, getWeather, log = () => {}, onAlert = () => {} 
   async function tick() {
     if (busy || !subs().length) return;
     busy = true;
-    try { const now = new Date(); await checkRain(now); await checkEvents(now); store.save(); }
+    try { const now = new Date(); await checkRain(now); await checkEvents(now); await checkHouse(now); store.save(); }
     catch (e) { console.warn('[avisos]', e.message); }
     finally { busy = false; }
   }
@@ -197,7 +252,7 @@ function createNotifier({ store, getWeather, log = () => {}, onAlert = () => {} 
     return sendTo(findByDev(dev), { title: '🔔 ¡Funciona!', body: 'Así te llegarán los avisos del calendario familiar.', tag: 'test' });
   }
 
-  return { publicKey: () => vapid().publicKey, arrived, subscribe, unsubscribe, removeDevice, setMember, findByDev, announce, test, tick, cleanPrefs, DEFAULT_PREFS, FC, _checkEvents: checkEvents, _checkRain: checkRain };
+  return { publicKey: () => vapid().publicKey, arrived, subscribe, unsubscribe, removeDevice, setMember, findByDev, announce, test, tick, cleanPrefs, DEFAULT_PREFS, FC, _checkEvents: checkEvents, _checkHouse: checkHouse, _checkRain: checkRain };
 }
 
 module.exports = { createNotifier };

@@ -25,6 +25,18 @@
   const avatar = (m, cls = '') => m ? html`<span class="avatar ${cls} ${okPhoto(m.photo) ? 'ph' : ''}" style="--c:${safeColor(m.color)}" title="${m.name}">${okPhoto(m.photo) ? html`<img src="${m.photo}" alt="">` : m.emoji || m.name[0]}</span>` : '';
   const evColor = ev => safeColor(ev.color || (FC.typeOf(ev) === 'festivo' && !(ev.memberIds || []).length ? '#ff7b72' : '') || (mem((ev.memberIds || [])[0]) || {}).color || (ev.external ? '#c9a7ff' : '#7ee0ff'));
   const occIndex = new Map();
+  // Herramientas de casa en «Más»: lo próximo, hábitos, objetivos y huchas
+  function houseCards(st, now) {
+    const H = window.FCH, due = H.dueList(st, { horizon: 14 }).slice(0, 7);
+    const habits = st.habits || [], goals = st.goals || [], k = ymd(now);
+    const kids = (st.members || []).filter(m => (st.piggy || []).some(p => p.member === m.id));
+    return html`<section class="card glass"><header><h2>🧰 Próximo en casa</h2></header><div class="body scroll">
+        ${due.length ? due.map(x => html`<div class="tip-row"><i>${x.tool.icon}</i><span><b>${x.title}</b> · <span class="${x.days < 0 ? 'h-bad' : ''}">${H.dueText(x)}</span></span></div>`) : html`<div class="empty">Nada que caduque o venza en dos semanas ✨</div>`}</div></section>
+      ${habits.length || goals.length || kids.length ? html`<section class="card glass"><header><h2>🎯 Hábitos y metas</h2></header><div class="body scroll">
+        ${habits.slice(0, 5).map(h => { const m = mem(h.member); return html`<div class="tip-row"><i>${(h.checks || {})[k] ? '✅' : '⬜'}</i><span>${h.emoji || ''} <b>${h.text}</b>${m ? ' · ' + m.name : ''} · 🔥 ${H.habitStreak(h)}</span></div>`; })}
+        ${goals.slice(0, 3).map(g => html`<div class="col" style="gap:.3rem"><span>🎯 <b>${g.text}</b> · ${H.num(g.cur)}/${H.num(g.target)} ${g.unit || ''}</span><div class="poll-opt" style="height:10px"><i style="width:${Math.round(Math.min(1, H.num(g.cur) / (H.num(g.target) || 1)) * 100)}%"></i></div></div>`)}
+        ${kids.map(m => html`<div class="tip-row"><i>🐷</i><span><b>${m.name}</b> tiene ${H.euro(H.piggy(st, m.id))}</span></div>`)}</div></section>` : ''}`;
+  }
 
   // ------------------------------------------------------------------ dock
   function renderDock() {
@@ -163,7 +175,15 @@
       const notes = (st.notes || []).filter(n => !n.expires || n.expires >= ymd(now)).slice().sort((a, b) => (b.pinned - a.pinned) || (b.created - a.created)).slice(0, 8);
       const today = ymd(now), tomorrow = ymd(addDays(now, 1));
       const meal = (d, slot) => ((st.meals || []).find(m => m.date === d && m.slot === slot) || {}).text;
-      const tips = FC.smartTips(st, FC.weather).slice(0, 6);
+      // Lo de casa que toca hoy va primero en el asistente
+      const H = window.FCH, houseTips = [];
+      if (H) {
+        const bins = H.binsToday(st); if (bins.length && now.getHours() >= 14) houseTips.push({ icon: '🗑️', text: raw(html`Esta noche: <b>${bins.map(b => b.text).join(', ')}</b>`.s) });
+        for (const d of H.doses(st).filter(d => !d.taken && d.at < new Date(+now + 3600e3)).slice(0, 2)) houseTips.push({ icon: '💊', text: raw(html`<b>${d.time}</b> · ${d.med.text}${(mem(d.med.member) || {}).name ? ' · ' + mem(d.med.member).name : ''}${d.at < now ? ' ⏰' : ''}`.s) });
+        const sc = H.schoolToday(st, now.getHours() >= 16 ? addDays(startOfDay(now), 1) : now); if (sc.length) houseTips.push({ icon: '🏫', text: raw(html`${now.getHours() >= 16 ? 'Mañana' : 'Hoy'} en el cole: ${sc.map(x => html`<b>${(mem(x.member) || {}).name || ''}</b> ${x.text}`).reduce((a, b) => html`${a} · ${b}`)}`.s) });
+        for (const x of H.dueList(st).slice(0, 3)) houseTips.push({ icon: x.tool.icon, text: raw(html`<b>${x.title}</b> · ${H.dueText(x)}`.s) });
+      }
+      const tips = houseTips.concat(FC.smartTips(st, FC.weather)).slice(0, 6);
       const [quote, author] = FC.quoteOfDay();
       const moods = (st.moods || {})[today] || {};
       const pend = (st.shopping || []).filter(x => !x.done);
@@ -396,6 +416,7 @@
             return html`<div class="capsule ${open ? 'open' : ''}"><span class="lock">${open ? '💌' : '🔒'}</span><div class="grow">
               ${open ? html`<b>${c.message}</b>` : html`<b>Mensaje sellado</b>`}<br><small class="muted">${a ? 'De ' + a.name : ''} ${open ? '· abierta el ' + fmt(parseLocal(c.openDate), { day: 'numeric', month: 'short', year: 'numeric' }) : `· se abre en ${n} día${n === 1 ? '' : 's'}`}</small></div></div>`; })
             : html`<div class="empty">Escribid mensajes al futuro: se quedan sellados hasta la fecha elegida.</div>`}</div></section>
+        ${window.FCH ? houseCards(st, now) : ''}
         <section class="card glass"><header><h2>💬 Pregunta del día</h2></header><div class="body">
           <div class="qod" style="font-size:1.6rem">${FC.questionOfDay()}</div>
           <div class="muted" style="margin-top:auto">«${quote}» — ${author}</div></div></section>

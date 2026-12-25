@@ -216,6 +216,24 @@ ayuntamiento se puede añadir con el tipo Festivo. Esos días salen en rojo en e
 Inicio, y el móvil avisa la tarde antes. En los calendarios de festivos se ocultan las «celebraciones» (San Valentín,
 el cambio de hora…); se puede desactivar en cada uno.
 
+### Herramientas de casa
+
+En el mando, *Más → 🧰 Herramientas de casa*. Cada herramienta es una lista que se puede añadir, editar, compartir
+(por WhatsApp) y, si tiene fechas, avisa sola al móvil y sale en la pantalla:
+
+- **Casa:** 🥫 despensa con caducidad · ⭐ compra habitual (un toque y va a la compra) · 🪴 riego de plantas ·
+  🔧 mantenimiento (caldera, filtros…) · 🐾 mascotas · 🚗 coche (ITV, seguro…) · 📦 ¿dónde está? · ☎️ contactos útiles ·
+  🤝 préstamos · 🗑️ basura y reciclaje.
+- **Salud:** 💊 medicinas con horas de toma · 🩹 botiquín con caducidad · 🩺 citas médicas con historial · 📄 documentos que caducan.
+- **Dinero:** 🧾 recibos · 💶 gastos compartidos (quién debe a quién) · 🐷 hucha de los peques.
+- **Ocio:** 🎁 deseos y regalos (se reservan sin que el dueño lo vea) · 🍳 recetas (ingredientes a la compra o al menú) ·
+  🎬 pelis y series con votos · 📍 planes y sitios · 📚 lecturas · 🧳 listas de equipaje reutilizables.
+- **Peques y hábitos:** 🏫 horario del cole · 🔥 hábitos con racha · 🎯 objetivos con progreso · ⏰ recordatorios.
+
+Además: **⏰ Pendientes de casa** en la pantalla (en el asistente del inicio y en *Más*), **☀️ resumen del día** al móvil
+(se activa eligiendo la hora), **🔍 buscar en todo** y **💾 copia de seguridad** descargable (sin PIN ni claves).
+Las horas de los avisos se eligen al final de *Herramientas de casa*; cada móvil puede quitarlos en *Avisos al móvil*.
+
 ### Notificación al llegar a casa
 
 Cuando la Raspberry detecta que alguien llega, además del saludo en la pantalla le llega a su móvil
@@ -365,6 +383,7 @@ server/notify.js     avisos push (lluvia, eventos por tipo, avisos de casa)
 server/presence.js   ¿quién está en casa? por Bluetooth
 server/calexport.js  los eventos en formato .ics para suscribirse desde el móvil
 server/gcal/         escribir en Google Calendar (script de Apps Script y conexión)
+public/shared/house.js  herramientas de casa (campos, vencimientos, medicinas, gastos…)
 server/tv.js         tele Samsung: buscar, emparejar, encender y enseñar los avisos (página en public/tv/)
 server/speaker.js    altavoz Bluetooth: buscar, emparejar, reconectar y elegir la salida de sonido
 public/shared/       glass.js (motor Liquid Glass), core.js (sync, fechas, recurrencias), board.js (pizarra), ui.css
