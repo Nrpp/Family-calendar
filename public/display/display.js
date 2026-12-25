@@ -601,13 +601,13 @@
     const names = ms.map(x => x.name);
     const who = names.length > 1 ? names.slice(0, -1).join(', ') + ' y ' + names[names.length - 1] : names[0];
     const h = now.getHours(), hi = h < 6 ? '¡Buenas noches' : h < 13 ? '¡Buenos días' : h < 21 ? '¡Hola' : '¡Buenas noches';
-    const title = ms.length > 1 ? `¡Bienvenidos, ${who}! 👋` : `${hi}, ${who}! 👋`;
+    const title = `¡${FC.welcomeWord(ms)}, ${who}! 👋`;
     const w = FC.weather && FC.weather.current;
     const secs = Math.max(5, Math.min(600, +c.greetSec || 15));
     const el = showOverlay(html`<div class="welcome glass strong no-refract">
         <div class="wl-avs">${ms.map(x => html`<div class="wl-av" style="--c:${safeColor(x.color)}">${avatar(x)}</div>`)}</div>
         <h1>${title}</h1>
-        <p class="muted">${ms.length > 1 ? 'Qué bien que estéis en casa' : wasEmpty ? 'Ya estás en casa 🏡' : 'Qué bien que estés en casa'}${w ? html` · ${wIcon(w.weather_code, w.is_day)} ${Math.round(w.temperature_2m)}°` : ''}</p>
+        <p class="muted">${hi.slice(1)} · ${ms.length > 1 ? 'Qué bien que estéis en casa' : wasEmpty ? 'Ya estás en casa 🏡' : 'Qué bien que estés en casa'}${w ? html` · ${wIcon(w.weather_code, w.is_day)} ${Math.round(w.temperature_2m)}°` : ''}</p>
         ${next.length ? html`<div class="wl-list">${next.map(o => html`<div class="wl-ev" style="--c:${evColor(o.ev)}"><b>${o.allDay ? 'Hoy' : hm(o.start)}</b> ${o.ev.emoji || ''} ${eventTitle(o)}</div>`)}</div>` : html`<p class="wl-free">Nada más en la agenda hoy ✨</p>`}
         ${notes ? html`<p class="wl-notes">📝 ${ms.length > 1 ? 'Tenéis' : 'Tienes'} ${notes} ${notes === 1 ? 'nota' : 'notas'} en el muro</p>` : ''}
         <div class="wl-bar" style="animation-duration:${secs}s"></div>
@@ -616,6 +616,9 @@
     FC.play('arrive', { force: !!m.test });
     if (FC.soundCfg().arriveLoop !== false) repeatSound('arrive', el, secs * 1000, 4200, { force: !!m.test });
   });
+
+  // «Parar el aviso» desde la notificación del móvil
+  FC.on('greetStop', () => { if (welcome && welcome.el.isConnected) welcome.el.close(); });
 
   function renderFamily() {
     const st = S();

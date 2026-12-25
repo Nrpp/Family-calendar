@@ -37,7 +37,7 @@ function createNotifier({ store, getWeather, log = () => {}, onAlert = () => {} 
     return /^https:\/\//.test(u) ? u : 'mailto:avisos@calendario-familiar.invalid';
   }
 
-  const DEFAULT_PREFS = { rain: true, announce: true, others: false, types: {} };
+  const DEFAULT_PREFS = { rain: true, announce: true, arrive: true, others: false, types: {} };
 
   function subscribe(sub, { dev, member, ua, prefs }) {
     if (!sub || typeof sub.endpoint !== 'string' || !/^https:\/\//.test(sub.endpoint) || !sub.keys || !sub.keys.p256dh || !sub.keys.auth) throw new Error('Suscripción no válida');
@@ -54,7 +54,7 @@ function createNotifier({ store, getWeather, log = () => {}, onAlert = () => {} 
   function cleanPrefs(p) {
     const types = {};
     for (const [k, v] of Object.entries(p.types || {})) if (/^[\w-]{1,20}$/.test(k)) types[k] = !!v;
-    return { rain: p.rain !== false, announce: p.announce !== false, others: !!p.others, types };
+    return { rain: p.rain !== false, announce: p.announce !== false, arrive: p.arrive !== false, others: !!p.others, types };
   }
   function findByDev(dev) { return subs().filter(s => s.dev === dev); }
   function unsubscribe(endpoint) {
@@ -184,11 +184,20 @@ function createNotifier({ store, getWeather, log = () => {}, onAlert = () => {} 
     const fromM = (S().members || []).find(m => m.id === a.from);
     return sendTo(list, { title: `${a.emoji} ${a.text}`, body: fromM ? `${fromM.emoji} ${fromM.name} · toca para responder` : 'Aviso de casa', tag: 'ann-' + a.id, urgency: 'high', ttl: 1800, kind: 'announce' });
   }
+  // Al llegar a casa: «¡Bienvenida, Ana!» en su móvil, con un botón para parar el saludo de la pantalla
+  function arrived(ids, stopKey, { test = false } = {}) {
+    const ms = S().members || [];
+    return Promise.all(ids.map(id => {
+      const m = ms.find(x => x.id === id); if (!m) return 0;
+      const list = subs().filter(s => s.member === id && (!s.prefs || s.prefs.arrive !== false));
+      return sendTo(list, { title: `🏡 ¡${FC.welcomeWord([m])}, ${m.name}!`, body: (test ? '(Prueba) ' : '') + 'Toca para parar el aviso de la pantalla', tag: 'arrive', urgency: 'high', ttl: 180, kind: 'arrive', stop: stopKey, actions: [{ action: 'stop', title: '🔕 Parar el aviso' }] });
+    }));
+  }
   function test(dev) {
     return sendTo(findByDev(dev), { title: '🔔 ¡Funciona!', body: 'Así te llegarán los avisos del calendario familiar.', tag: 'test' });
   }
 
-  return { publicKey: () => vapid().publicKey, subscribe, unsubscribe, removeDevice, setMember, findByDev, announce, test, tick, cleanPrefs, DEFAULT_PREFS, FC, _checkEvents: checkEvents, _checkRain: checkRain };
+  return { publicKey: () => vapid().publicKey, arrived, subscribe, unsubscribe, removeDevice, setMember, findByDev, announce, test, tick, cleanPrefs, DEFAULT_PREFS, FC, _checkEvents: checkEvents, _checkRain: checkRain };
 }
 
 module.exports = { createNotifier };

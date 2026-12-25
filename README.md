@@ -216,6 +216,13 @@ ayuntamiento se puede añadir con el tipo Festivo. Esos días salen en rojo en e
 Inicio, y el móvil avisa la tarde antes. En los calendarios de festivos se ocultan las «celebraciones» (San Valentín,
 el cambio de hora…); se puede desactivar en cada uno.
 
+### Notificación al llegar a casa
+
+Cuando la Raspberry detecta que alguien llega, además del saludo en la pantalla le llega a su móvil
+«🏡 ¡Bienvenida, Ana!» (o «Bienvenido» / «Bienvenido/a», según se elija en su perfil). En Android tiene el
+botón «🔕 Parar el aviso»; en Android y en iPhone basta con tocar la notificación para parar el saludo y el
+sonido de la pantalla. Cada móvil puede desactivarla en sus avisos («🏡 Al llegar a casa»).
+
 ### Avisos en la tele (Samsung)
 
 Con una tele Samsung con Tizen (de 2016 o más nueva) en la misma WiFi, al mandar un aviso la Raspberry **enciende

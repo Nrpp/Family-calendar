@@ -293,6 +293,13 @@ async function handleApi(req, res, url) {
     const ms = (S().members || []).map(m => ({ id: m.id, name: m.name, emoji: m.emoji, color: m.color, photo: m.photo || '' }));
     return send(res, 200, { a: a || null, until: cur ? cur.until : 0, family: FC_familyTitle(), members: ms, serverTime: Date.now() });
   }
+  // «Parar el aviso» desde la notificación (el móvil puede estar bloqueado: vale la clave de esa llegada)
+  if (p === '/api/greet/stop' && req.method === 'POST') {
+    const k = url.searchParams.get('k') || '';
+    if (!(greetStops.get(k) > Date.now())) return send(res, 404, { error: 'Ya no hay saludo' });
+    broadcast({ t: 'greetStop' });
+    return send(res, 200, { ok: true });
+  }
   if (p === '/api/session') return send(res, 200, { ok: isAuthed(req, url), local: isLocal(req), lan: isLan(req), pairOutside: !!S().settings.allowRemotePairing });
 
   if (!isAuthed(req, url)) return send(res, 401, { error: 'No autorizado' });
@@ -615,7 +622,16 @@ const { createTv } = require('./tv');
 const tv = createTv({ store, port: PORT, log: m => console.log(m) });
 tv.onChange(cfgChanged => { broadcast({ t: 'tv', s: tv.snapshot() }); if (cfgChanged) broadcastCol('settings'); });
 const speaker = createSpeaker({ store, broadcast: m => broadcast(m), broadcastCol: c => broadcastCol(c) });
-const presence = createPresence({ store, broadcast: m => broadcast(m), lanSeen: id => lanSeenAt[id] || 0, audio: () => speaker.snapshot() });
+// Saludo de llegada: notificación en el móvil de quien llega para poder pararlo
+const greetStops = new Map(); // clave → caduca
+function onArrived(m) {
+  const k = crypto.randomBytes(12).toString('base64url');
+  greetStops.set(k, Date.now() + 15 * 60e3);
+  for (const [x, t] of greetStops) if (t < Date.now()) greetStops.delete(x);
+  if ((S().settings.presence || {}).greetPush === false && !m.test) return;
+  notifier.arrived(m.members || [], k, { test: !!m.test }).catch(() => {});
+}
+const presence = createPresence({ store, broadcast: m => { broadcast(m); if (m.t === 'arrived') onArrived(m); }, lanSeen: id => lanSeenAt[id] || 0, audio: () => speaker.snapshot() });
 
 wss.on('connection', ws => {
   ws.on('pong', () => { ws.isAlive = true; markLan(ws); });
@@ -788,7 +804,8 @@ function handleAct(ws, m) {
         .catch(e => { pendingExt.delete(String(m.uid)); refreshExtSoon(); reply({ t: 'toast', text: 'Google: ' + e.message, kind: 'warn' }); });
       return;
     }
-    case 'greetTest': broadcast({ t: 'arrived', members: (Array.isArray(m.members) ? m.members : []).slice(0, 8).map(String), wasEmpty: true, test: true }); return;
+    case 'greetTest': { const a = { t: 'arrived', members: (Array.isArray(m.members) ? m.members : []).slice(0, 8).map(String), wasEmpty: true, test: true }; broadcast(a); onArrived(a); return; }
+    case 'greetStop': broadcast({ t: 'greetStop' }); return;
     case 'presenceScan': presence.scan(); return;
     // Sonidos y altavoz Bluetooth
     case 'soundTest': broadcast({ t: 'sound', name: String(m.name || 'arrive').slice(0, 20), test: true }); return;

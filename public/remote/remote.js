@@ -574,6 +574,7 @@
           ${pushSt.on ? '' : html`<small class="muted">Activa los avisos para elegir.</small>`}
           ${tgl('rain', p.rain !== false, '☔ Si va a llover o nevar', `Cada mañana a las ${s.rainTime || '07:30'}, solo si hace falta paraguas`)}
           ${tgl('announce', p.announce !== false, '📣 Avisos de casa', '«¡A cenar!», «Salimos en 5 min»…')}
+          ${tgl('arrive', p.arrive !== false, '🏡 Al llegar a casa', '«¡Bienvenida, Ana!» con un botón para parar el aviso de la pantalla')}
           ${types.map(t => tgl('type:' + t.id, !(p.types && p.types[t.id] === false), `${t.emoji} ${t.name}`))}
           ${tgl('others', !!p.others, '👀 También los eventos de los demás', meM() ? `Si está apagado, solo los de ${meM().name} y los de toda la familia` : 'Elige quién eres en el Mando para filtrar')}
         </section>
@@ -1125,6 +1126,7 @@
   const firstLetter = m => (m.name || '').normalize('NFD').replace(/[^A-Za-z]/g, '').charAt(0).toUpperCase();
   function profileSheet() {
     const m = meM(); if (!m) return;
+    const cur0 = () => mem(m.id) || m;
     const draw = host => {
       const st = S(), cur = mem(m.id) || m, map = FC.initialsMap(st);
       const mine = Object.keys(map).find(k => map[k] === cur.id) || '';
@@ -1134,6 +1136,8 @@
       $('.prof-body', host).innerHTML = html`
         <div class="prof-head"><button type="button" class="prof-av press" data-prof="photo" title="Cambiar la foto">${avatar(cur, 'lg')}<span class="prof-cam">📷</span></button><div class="grow"><h2 style="margin:0">${cur.name}</h2><small class="muted">Este móvil es de ${cur.name}</small>
           <div class="row" style="margin-top:.4rem;gap:.4rem"><button type="button" class="btn sm glass press" data-prof="photo">📷 ${okPhoto(cur.photo) ? 'Cambiar foto' : 'Poner foto'}</button>${okPhoto(cur.photo) ? html`<button type="button" class="btn sm glass press" data-prof="nophoto">Quitar</button>` : ''}</div></div></div>
+        <div class="tag">👋 Cuando llego a casa me dice</div>
+        <div class="mchips">${[['m', '👦 «Bienvenido»'], ['f', '👧 «Bienvenida»'], ['', '🙂 «Bienvenido/a»']].map(([k, l]) => html`<button type="button" class="mchip-b press ${(cur.gender || '') === k ? 'on' : ''}" data-gender="${k}">${l}</button>`)}</div>
         <div class="tag">🔤 Mi inicial en los calendarios</div>
         <div class="ini-now ${mine ? '' : 'bad'}"><b>${mine || own}</b><span>${mine ? html`Un evento «<b>${mine}-Dentista</b>» será tuyo y se verá como «Dentista»` : html`La «${own}» la comparte ${(owner(own) || {}).name || 'otra persona'}: elige otra para que funcione`}</span></div>
         <div class="ini-grid">${letters.map(L => { const o = owner(L), on = L === own; return html`<button type="button" class="ini ${on ? 'on' : ''} ${o ? 'taken' : ''}" data-ini="${L}" title="${o ? 'La usa ' + o.name : ''}">${L}${o ? html`<i>${o.emoji}</i>` : ''}</button>`; })}</div>
@@ -1145,6 +1149,8 @@
     sheet(html`<div class="prof-body col"></div>`, null, (host, close) => {
       draw(host);
       host.addEventListener('click', e => {
+        const g = e.target.closest('[data-gender]');
+        if (g) { FC.update('members', m.id, { gender: g.dataset.gender }); FC.play('pop'); setTimeout(() => draw(host), 120); toast(`Te dirá «¡${FC.welcomeWord([{ gender: g.dataset.gender }])}, ${cur0().name}!» 👋`); return; }
         const b = e.target.closest('[data-ini],[data-prof]'); if (!b) return;
         if (b.dataset.prof === 'edit') { close(); memberSheet(mem(m.id)); return; }
         if (b.dataset.prof === 'photo') { pickPhoto(m.id, () => draw(host)); return; }
@@ -1180,6 +1186,7 @@
       <div class="tag">Emoji${isNew ? '' : ' (se ve si no hay foto)'}</div><div class="emojis">${EMO.map(e => html`<button type="button" class="${m.emoji === e ? 'on' : ''}" data-emo="${e}">${e}</button>`)}</div><input name="emoji" type="text" value="${m.emoji}" maxlength="4">
       <label class="field">Color<input name="color" type="color" value="${m.color}" style="height:3rem;padding:.3rem"></label>
       <label class="field">Cumpleaños (fecha de nacimiento)<input name="birthday" type="date" value="${m.birthday || ''}"></label>
+      <div class="tag">Saludo</div><div class="mchips">${[['m', '👦 Chico · «Bienvenido»'], ['f', '👧 Chica · «Bienvenida»'], ['', '🙂 Sin decir · «Bienvenido/a»']].map(([k, l]) => html`<label class="mchip"><input type="radio" name="gender" value="${k}" ${(m.gender || '') === k ? 'checked' : ''}><span>${l}</span></label>`)}</div>
       <label class="field">Inicial en los calendarios<input name="initial" type="text" value="${m.initial || ''}" placeholder="${(m.name || '?').charAt(0).toUpperCase()} (la primera letra del nombre)" maxlength="1" autocapitalize="characters" style="text-transform:uppercase"></label>
       <small class="muted">Un evento llamado «${(m.initial || m.name || 'A').charAt(0).toUpperCase()}-Dentista» se asigna a ${m.name || 'esta persona'} y se ve como «Dentista». Cambia la letra si dos personas empiezan igual.</small>
       ${iniWarn(m)}
@@ -1188,7 +1195,7 @@
       <button type="button" class="btn glass press block" data-close>Cancelar</button></form>`,
     fd => {
       const ini = (fd.get('initial') || '').trim().toUpperCase().charAt(0);
-      const item = { name: fd.get('name').trim(), emoji: fd.get('emoji').trim() || '🙂', color: fd.get('color'), birthday: fd.get('birthday'), initial: /[A-ZÁÉÍÓÚÑ]/.test(ini) ? ini : '' };
+      const item = { name: fd.get('name').trim(), emoji: fd.get('emoji').trim() || '🙂', color: fd.get('color'), birthday: fd.get('birthday'), initial: /[A-ZÁÉÍÓÚÑ]/.test(ini) ? ini : '', gender: ['m', 'f'].includes(fd.get('gender')) ? fd.get('gender') : '' };
       if (isNew) {
         const id = FC.uid(); FC.add('members', Object.assign({ id }, item));
         if (!me || !meM()) { me = id; localStorage.setItem('fc_me', id); }

@@ -354,6 +354,13 @@
   // nombre del sonido → evento que lo controla
   const SOUND_OF = { arrive: 'arrive', leave: 'leave', chime: 'announce', bell: 'announce', reminder: 'reminder', alarm: 'timer', note: 'note', rain: 'rain', tada: 'points', tick: 'points', hour: 'hour' };
   // «familia Beneton» si hay apellido; si no, el nombre de la familia tal cual
+  // «Bienvenido», «Bienvenida», «Bienvenidos» o «Bienvenidas» según el perfil (gender: 'm' | 'f')
+  const welcomeWord = ms => {
+    ms = (ms || []).filter(Boolean);
+    const allF = ms.length && ms.every(m => m.gender === 'f'), anyUnknown = ms.some(m => m.gender !== 'f' && m.gender !== 'm');
+    if (ms.length > 1) return allF ? 'Bienvenidas' : 'Bienvenidos';
+    return allF ? 'Bienvenida' : anyUnknown ? 'Bienvenido/a' : 'Bienvenido';
+  };
   const familyTitle = (st, capital) => { const s = ((st || FC.state || {}).settings) || {}, sur = String(s.familySurname || '').trim();
     return sur ? (capital ? 'Familia ' : 'familia ') + sur : (s.familyName || (capital ? 'Familia' : 'familia')); };
   const soundCfg = st => Object.assign({ volume: 0.8, quiet: true, quietFrom: '22:30', quietTo: '08:00', keepAwake: true, annSoundSec: 0, annShowSec: 120, arriveLoop: true, events: {} }, ((st || FC.state || {}).settings || {}).sounds || {});
@@ -571,7 +578,7 @@
   Object.assign(FC, {
     html, raw, esc, $, $$, uid, pad, ymd, hm, localStr, parseLocal, addDays, startOfDay, sameDay, daysBetween, startOfWeek, fmt, cap,
     initialsMap, splitInitials, withInitials, initialsOf,
-    SOUND_EVENTS, soundCfg, soundOn, inQuiet, keepAwake, familyTitle,
+    SOUND_EVENTS, soundCfg, soundOn, inQuiet, keepAwake, familyTitle, welcomeWord,
     BASE_TYPES, NOTIFY_DEFAULTS, eventTypes, typeOf, typeInfo, notifyRule,
     DAYS, DAYS_SHORT, MONTHS, relDay, inWords, ago, mmss, occurrences, allEvents, eventTitle, wIcon, wText,
     questionOfDay, quoteOfDay, MOODS, MOOD_LABEL, STATUSES, NOTE_COLORS, smartTips, choreDone, points, streak,
