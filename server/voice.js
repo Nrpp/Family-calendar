@@ -7,12 +7,13 @@ const crypto = require('crypto');
 const { fork } = require('child_process');
 
 const VIEWS = { home: 'Inicio', calendar: 'Calendario', board: 'Pizarra', notes: 'Notas', house: 'Hogar', family: 'Familia', photos: 'Álbum de fotos', extras: 'Más' };
-const SCREENS = { saver: 'Pase de fotos', night: 'Modo noche', wake: 'Encender la pantalla' };
+const SCREENS = { saver: 'Pase de fotos', night: 'Modo noche', wake: 'Encender la pantalla', dismiss: 'Quitar los avisos' };
 const DEFAULTS = [
   { name: 'Calendario', kind: 'view', arg: 'calendar' },
   { name: 'Inicio', kind: 'view', arg: 'home' },
   { name: 'Pase de fotos', kind: 'screen', arg: 'saver' },
   { name: 'Modo noche', kind: 'screen', arg: 'night' },
+  { name: 'Quitar avisos', kind: 'screen', arg: 'dismiss' },
   { name: 'Aviso a comer', kind: 'announce', text: '¡A comer!', emoji: '🍽️' },
   { name: 'Aviso a cenar', kind: 'announce', text: '¡A cenar!', emoji: '🍲' },
   { name: 'Aviso a dormir', kind: 'announce', text: '¡A dormir!', emoji: '😴' },
@@ -25,6 +26,8 @@ const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u030
 function parse(said, buttons = []) {
   const raw = String(said || '').trim(), t = norm(raw);
   if (!t) return null;
+  // 0) Quitar los avisos de la pantalla
+  if (/\b(quita|quitar|cierra|cerrar|borra|borrar|fuera|elimina)\b.*\bavisos?\b|\bavisos? fuera\b/.test(t)) return { kind: 'screen', arg: 'dismiss' };
   // 1) Aviso con texto libre: «manda un aviso: …», «avisa de que …», «di que …»
   const m = raw.match(/^\s*(?:(?:manda|mandame|envia|envía|pon|haz|lanza|crea)\s+(?:un\s+)?aviso|aviso|avisa(?:\s+a\s+todos)?|di(?:les)?|anuncia)\s*(?:a\s+todos\s*)?(?:de\s+que|que\s+diga|diciendo|que|:|,|-)?\s*(.+)$/i);
   if (m && m[1] && norm(m[1]).length > 1) {
@@ -66,10 +69,18 @@ function createVoice({ store, dataDir, act, broadcast, log = () => {}, extra = (
   const cfg = () => Object.assign({ matter: false, buttons: null }, S().settings.voice || {});
   function buttons() {
     const c = cfg();
-    if (Array.isArray(c.buttons)) return c.buttons;
+    if (Array.isArray(c.buttons)) {
+      // Órdenes que llegaron después: se añaden una sola vez (si luego la borras, no vuelve)
+      if (!c.addedDismiss) {
+        const list = c.buttons.some(b => b.kind === 'screen' && b.arg === 'dismiss') ? c.buttons : c.buttons.concat({ id: store.uid(), name: 'Quitar avisos', kind: 'screen', arg: 'dismiss' });
+        store.applyOp({ t: 'op', col: 'settings', op: 'merge', patch: { voice: { buttons: list, addedDismiss: true } } });
+        return list;
+      }
+      return c.buttons;
+    }
     // Primera vez: órdenes de ejemplo
     const list = DEFAULTS.map(b => Object.assign({ id: store.uid() }, b));
-    store.applyOp({ t: 'op', col: 'settings', op: 'merge', patch: { voice: { buttons: list } } });
+    store.applyOp({ t: 'op', col: 'settings', op: 'merge', patch: { voice: { buttons: list, addedDismiss: true } } });
     return list;
   }
 

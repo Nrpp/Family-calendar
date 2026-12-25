@@ -393,3 +393,12 @@ html.perf .glass::after, html.perf .glass::before { display: none !important; }
 html.perf #clock-s { display: none; }
 html.perf .saver .slide { transition: none !important; }
 html.perf .wl-av .avatar { box-shadow: 0 0 0 4px var(--c) !important; }
+
+/* Pestaña Más: frases para Google Home (ocupa dos filas para que quepan muchas) */
+.extras .voice-card { grid-row: span 2; }
+.voice-card .vc-say { font-size: 1.05rem; margin-bottom: .55rem; }
+.voice-card .vc-list { display: grid; grid-template-columns: 1fr 1fr; gap: .35rem .45rem; margin-bottom: .5rem; align-content: start; }
+.voice-card .vc-row { display: flex; gap: .45rem; align-items: center; font-size: .95rem; padding: .38rem .6rem; border-radius: .75rem; background: rgba(255,255,255,.14); min-width: 0; }
+.voice-card .vc-row b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+html.light .voice-card .vc-row { background: rgba(255,255,255,.5); }
+.voice-card .vc-row i { font-style: normal; flex: none; }

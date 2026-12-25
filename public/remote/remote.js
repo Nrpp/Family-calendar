@@ -595,7 +595,7 @@
 
   // ---------------------------------------------------------------- control por voz
   const VZ_VIEWS = { home: 'Inicio', calendar: 'Calendario', board: 'Pizarra', notes: 'Notas', house: 'Hogar', family: 'Familia', photos: 'Álbum de fotos', extras: 'Más' };
-  const VZ_SCREENS = { saver: 'Pase de fotos', night: 'Modo noche', wake: 'Encender la pantalla' };
+  const VZ_SCREENS = { saver: 'Pase de fotos', night: 'Modo noche', wake: 'Encender la pantalla', dismiss: 'Quitar los avisos' };
   function voiceDesc(b) {
     if (b.kind === 'view') return '📺 Enseña ' + (VZ_VIEWS[b.arg] || b.arg);
     if (b.kind === 'screen') return '📺 ' + (VZ_SCREENS[b.arg] || b.arg);

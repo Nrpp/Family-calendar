@@ -411,6 +411,7 @@
               ${open ? html`<b>${c.message}</b>` : html`<b>Mensaje sellado</b>`}<br><small class="muted">${a ? 'De ' + a.name : ''} ${open ? '· abierta el ' + fmt(parseLocal(c.openDate), { day: 'numeric', month: 'short', year: 'numeric' }) : `· se abre en ${n} día${n === 1 ? '' : 's'}`}</small></div></div>`; })
             : html`<div class="empty">Escribid mensajes al futuro: se quedan sellados hasta la fecha elegida.</div>`}</div></section>
         ${window.FCH ? houseCards(st, now) : ''}
+        ${voiceCard(st)}
         <section class="card glass"><header><h2>💬 Pregunta del día</h2></header><div class="body">
           <div class="qod" style="font-size:1.6rem">${FC.questionOfDay()}</div>
           <div class="muted" style="margin-top:auto">«${quote}» — ${author}</div></div></section>
@@ -426,6 +427,16 @@
     }
   };
 
+  // Pestaña «Más»: lo que se le puede decir a Google Home
+  function voiceCard(st) {
+    const btns = ((st.settings.voice || {}).buttons || []).filter(b => b && b.name);
+    if (!btns.length) return '';
+    const icon = b => b.kind === 'announce' ? (b.emoji || '📣') : b.kind === 'view' ? '📺' : b.kind === 'tv' ? '📺' : ({ saver: '🖼️', night: '🌙', wake: '☀️', dismiss: '✖️' })[b.arg] || '🎙️';
+    return html`<section class="card glass voice-card"><header><h2>🎙️ Dile a Google Home</h2><span class="chip">${btns.length}</span></header><div class="body scroll">
+      <div class="vc-say">Di <b>«Ok Google, enciende…»</b> y una de estas:</div>
+      <div class="vc-list">${btns.map(b => html`<div class="vc-row"><i>${icon(b)}</i><b>${b.name}</b></div>`)}</div>
+      <small class="faint">Se cambian en el móvil: Más → Control por voz.</small></div></section>`;
+  }
   function miniNote(n) {
     const a = mem(n.author), to = mem(n.to);
     return html`<div class="mini-note" style="--nc:${FC.NOTE_COLORS[n.color] || FC.NOTE_COLORS.yellow}" data-go="notes">
