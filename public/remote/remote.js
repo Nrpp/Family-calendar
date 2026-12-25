@@ -1265,19 +1265,19 @@
   FC.on('speaker', () => { if (tab === 'mas' && sub.mas === 'sonidos') schedule(true); const sp = FC.speaker || {}; if (sp.connected && spw.waiting) { spw.waiting = false; spw.open = false; toast('¡Altavoz conectado! 🔊 Escucha…'); setTimeout(() => FC.act('soundTest', { name: 'arrive' }), 1200); } });
 
   // ---------------------------------------------------------------- foto de perfil: elegir, encuadrar y guardar pequeña
-  function pickPhoto(id, after) {
+  function pickPhoto(id, after, col = 'members') {
     const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*';
     inp.onchange = () => {
       const f = inp.files && inp.files[0]; if (!f) return;
       const url = URL.createObjectURL(f), img = new Image();
-      img.onload = () => cropSheet(img, id, () => { URL.revokeObjectURL(url); if (after) { setTimeout(after, 150); setTimeout(after, 700); } });
+      img.onload = () => cropSheet(img, id, col, () => { URL.revokeObjectURL(url); if (after) { setTimeout(after, 150); setTimeout(after, 700); } });
       img.onerror = () => { URL.revokeObjectURL(url); toast('No se pudo abrir esa imagen 😕', 'bad'); };
       img.src = url;
     };
     inp.click();
   }
-  function cropSheet(img, id, done) {
-    const m = mem(id); if (!m) return;
+  function cropSheet(img, id, col, done) {
+    const m = FC.person(id); if (!m) return;
     const N = 600, w = img.naturalWidth, h = img.naturalHeight, base = Math.max(N / w, N / h);
     let z = 1, ox = 0, oy = 0;
     sheet(html`<h2>Encuadra tu foto</h2><p class="muted" style="margin:0">Arrastra para moverla y usa el deslizador (o pellizca) para acercar.</p>
@@ -1307,7 +1307,7 @@
         const out = document.createElement('canvas'); out.width = out.height = 192;
         const o = out.getContext('2d'); o.imageSmoothingQuality = 'high'; o.drawImage(cv, 0, 0, 192, 192);
         const photo = out.toDataURL('image/jpeg', 0.85);
-        FC.update('members', id, { photo }); FC.play('success'); toast('¡Foto puesta! 📸');
+        FC.update(col || 'members', id, { photo }); FC.play('success'); toast('¡Foto puesta! 📸');
         close(); done && done();
       };
     });
@@ -1374,6 +1374,7 @@
     g = g || { name: '', emoji: '👵', color: '#c9a7ff', gender: '', note: '' };
     const EMO = ['👵', '👴', '🧓', '👩', '👨', '🧑‍🍼', '👩‍🦳', '👨‍🦳', '🧑', '🐶', '🙂', '⭐'];
     sheet(html`<h2>${isNew ? 'Nuevo invitado' : 'Editar ' + g.name}</h2><form class="col">
+      ${isNew ? '' : html`<div class="row" style="gap:.6rem;align-items:center">${avatar(g, 'lg')}<button type="button" class="btn sm glass press" data-gphoto="1">📷 ${okPhoto(g.photo) ? 'Cambiar foto' : 'Poner foto de perfil'}</button>${okPhoto(g.photo) ? html`<button type="button" class="btn sm glass press" data-gnophoto="1">Quitar</button>` : ''}</div>`}
       <input name="name" type="text" value="${g.name}" placeholder="Nombre (ej: Abuela Carmen)" required maxlength="24">
       <div class="emojis">${EMO.map(e => html`<button type="button" class="${g.emoji === e ? 'on' : ''}" data-emo="${e}">${e}</button>`)}</div><input name="emoji" type="text" value="${g.emoji}" maxlength="4">
       <label class="field">Color<input name="color" type="color" value="${g.color}" style="height:3rem;padding:.3rem"></label>
@@ -1391,6 +1392,8 @@
       host.addEventListener('click', e => {
         const b = e.target.closest('[data-emo]'); if (b) { $('[name=emoji]', host).value = b.dataset.emo; $$('[data-emo]', host).forEach(x => x.classList.toggle('on', x === b)); }
         if (e.target.closest('[data-gdel]') && confirm(`¿Eliminar a ${g.name}?`)) { const devs = ((S().settings.presence || {}).devices || []).filter(d => d.member === g.id); devs.forEach(d => FC.act('presenceRemove', { id: d.id })); FC.remove('guests', g.id); close(); }
+        if (e.target.closest('[data-gphoto]')) { close(); pickPhoto(g.id, null, 'guests'); return; }
+        if (e.target.closest('[data-gnophoto]')) { FC.update('guests', g.id, { photo: '' }); toast('Foto quitada'); close(); return; }
         if (e.target.closest('[data-gdetect]')) { close(); tab = 'mas'; sub.mas = 'presencia'; render(); }
       });
     });

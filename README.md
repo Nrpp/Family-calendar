@@ -227,7 +227,7 @@ en la Pi 3 solo hay fundido (sin zoom) y el reloj no lleva desenfoque.
 
 ### Invitados
 
-Para quien viene a menudo (abuelos, la canguro…): *Más → Ajustes → 👋 Invitados*. Se vincula su móvil en
+Para quien viene a menudo (abuelos, la canguro…): *Más → Ajustes → 👋 Invitados*. Se les puede poner foto de perfil, igual que a la familia. Se vincula su móvil en
 *¿Quién está en casa?* y, cuando llega, la pantalla le saluda («¡Bienvenida, Abuela Carmen!») y a la familia le llega
 «🏡 Ha llegado 👵 Abuela Carmen» (cada móvil puede quitarlo en *Avisos al móvil*). Los invitados no salen en la familia,
 no se les asignan eventos ni tareas, no pueden elegirse como perfil en el mando y no cuentan para «nadie en casa».
