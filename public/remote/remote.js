@@ -626,6 +626,7 @@
   function voiceDiag(v) {
     const ev = v.events || [], v6 = v.ipv6 || [];
     return html`<div class="tv-diag"><b>🔎 Qué ha pasado</b>
+      <div>📶 Se anuncia por: ${v.iface || '⚠️ no encuentro la red de casa'}</div>
       <div>${v6.length ? '🌐 IPv6 de la Raspberry: ' + v6.join(' · ') : '⚠️ La Raspberry tiene el IPv6 apagado y Google Home lo necesita (basta el «local», sin tocar el router).'}</div>
       ${ev.length ? ev.map(x => html`<div>${hm(new Date(x.ts))} · ${x.text}</div>`) : html`<div class="muted">Aún nada. Empieza a añadirlo en Google Home y mira aquí.</div>`}
       <small class="muted">Registro completo en la Raspberry: <code>tail -n 120 ~/family-calendar/data/matter/registro.txt</code></small></div>`;

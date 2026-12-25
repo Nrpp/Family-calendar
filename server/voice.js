@@ -102,6 +102,16 @@ function createVoice({ store, dataDir, act, broadcast, log = () => {} }) {
       if (/commissioning.*complete|CommissioningComplete/i.test(txt)) ev('✅ Emparejamiento completado');
     } catch (e) {}
   }
+  // La red de casa (WiFi o cable). Sin esto también se anunciaría por Tailscale/Docker/VPN, y el altavoz
+  // intentaría llegar por una dirección a la que no tiene acceso.
+  function lanIface() {
+    if (process.env.FC_MATTER_IFACE) return process.env.FC_MATTER_IFACE;
+    const skip = /^(lo|tailscale|docker|br-|veth|wg|zt|tun|tap|virbr|ham)/;
+    const priv = a => /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(a);
+    const list = Object.entries(os.networkInterfaces()).filter(([n, l]) => !skip.test(n) && (l || []).some(a => a.family === 'IPv4' && !a.internal && priv(a.address)));
+    const pick = list.find(([n]) => /^(eth|en)/.test(n)) || list.find(([n]) => /^(wlan|wl)/.test(n)) || list[0];
+    return pick ? pick[0] : '';
+  }
   function ipv6() {
     const out = [];
     for (const [name, list] of Object.entries(os.networkInterfaces())) for (const a of list || []) if (a.family === 'IPv6' && !a.internal) out.push(`${name}: ${a.address.startsWith('fe80') ? 'local' : a.address.startsWith('fd') ? 'ULA' : 'global'}`);
@@ -137,13 +147,15 @@ function createVoice({ store, dataDir, act, broadcast, log = () => {} }) {
     const sec = secrets();
     let c;
     try {
-      c = fork(path.join(__dirname, 'voice-matter.js'), [], { cwd: path.join(__dirname, '..'), env: Object.assign({}, process.env, { FC_MATTER_DIR: path.join(dataDir, 'matter'), FC_MATTER_LOG: process.env.FC_MATTER_LOG || '1', NO_COLOR: '1', FORCE_COLOR: '0' }), stdio: ['ignore', 'pipe', 'pipe', 'ipc'], execArgv: ['--max-old-space-size=160'] });
+      c = fork(path.join(__dirname, 'voice-matter.js'), [], { cwd: path.join(__dirname, '..'), env: Object.assign({}, process.env, { FC_MATTER_DIR: path.join(dataDir, 'matter'), FC_MATTER_LOG: process.env.FC_MATTER_LOG || '1', FC_MATTER_IFACE: lanIface(), NO_COLOR: '1', FORCE_COLOR: '0' }), stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
+        // Modo ligero de Node: ~30 % menos memoria (la Pi 3 solo tiene 1 GB y la pantalla también la necesita)
+        execArgv: ['--lite-mode', '--max-old-space-size=96', '--max-semi-space-size=1'] });
     } catch (e) { state.error = 'No se pudo arrancar: ' + e.message; publish(); return; }
     child = c;
     let errTail = '';
     c.stderr.on('data', d => { errTail = (errTail + d).slice(-600); writeLog(d); });
     c.stdout.on('data', writeLog);
-    writeLog(`\n===== ${new Date().toLocaleString('es-ES')} · arranca el puente de Google Home · IPv6: ${ipv6().join(', ') || 'NINGUNA'} =====\n`);
+    writeLog(`\n===== ${new Date().toLocaleString('es-ES')} · arranca el puente de Google Home · red: ${lanIface() || '¿?'} · IPv6: ${ipv6().join(', ') || 'NINGUNA'} =====\n`);
     c.on('message', m => {
       if (!m || c !== child) return;
       if (m.t === 'ready') c.send({ t: 'start', list, cfg: { passcode: sec.passcode, discriminator: sec.discriminator, serial: sec.serial, port: Number(process.env.FC_MATTER_PORT) || 5540 } });
@@ -169,7 +181,7 @@ function createVoice({ store, dataDir, act, broadcast, log = () => {} }) {
     if (child) { const c = child; stopping = true; child = null; let ok = false; c.on('exit', () => { if (!ok) { ok = true; done(); } }); try { c.send({ t: 'reset' }); } catch (e) {} setTimeout(() => { try { c.kill('SIGKILL'); } catch (e) {} }, 8000); }
     else done();
   }
-  function snapshot() { return Object.assign({}, state, { enabled: !!cfg().matter, ipv6: ipv6(), events: events.slice(-8) }); }
+  function snapshot() { return Object.assign({}, state, { enabled: !!cfg().matter, iface: lanIface(), ipv6: ipv6(), events: events.slice(-8) }); }
 
   const _sim = id => { if (child) try { child.send({ t: 'sim', id }); } catch (e) {} }; // solo pruebas (FC_MATTER_OFFLINE=1)
   return { _sim, parse: said => parse(said, buttons()), describe, run, start, stop, refresh, reset, snapshot, buttons, VIEWS, SCREENS };

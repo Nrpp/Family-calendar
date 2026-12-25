@@ -17,6 +17,7 @@ const DIR = process.env.FC_MATTER_DIR || path.join(process.cwd(), 'data', 'matte
 const env = Environment.default;
 env.vars.set('path.root', DIR);
 env.vars.set('storage.path', DIR);
+if (process.env.FC_MATTER_IFACE) env.vars.set('mdns.networkInterface', process.env.FC_MATTER_IFACE); // solo la red de casa
 try { Logger.defaultLogLevel = Number(process.env.FC_MATTER_LOG || 4); } catch (e) {} // solo errores
 
 const clean = s => String(s || '').replace(/[^\p{L}\p{N} .,'¡!¿?-]/gu, '').trim().slice(0, 32) || 'Calendario';
