@@ -383,3 +383,13 @@ html:not(.light) .saver.nophotos.away { background: radial-gradient(120% 90% at 
 .home .tips .tips-arrow.down { bottom: .55rem; }
 .home .tips .tips-arrow.up { top: .9rem; right: 3.4rem; }
 .home .tips.more-below .tips-arrow.down, .home .tips.more-above .tips-arrow.up { opacity: .7; }
+
+/* ⚡ Modo rendimiento (Ajustes → Rendimiento): lo que más cuesta en la Pi 3 fuera */
+html.perf *, html.perf *::before, html.perf *::after {
+  animation-duration: .001s !important; animation-delay: 0s !important; animation-iteration-count: 1 !important;
+  transition-duration: 0s !important; transition-delay: 0s !important; scroll-behavior: auto !important; }
+html.perf .glass, html.perf .card, html.perf .avatar, html.perf .btn { box-shadow: none !important; }
+html.perf .glass::after, html.perf .glass::before { display: none !important; }
+html.perf #clock-s { display: none; }
+html.perf .saver .slide { transition: none !important; }
+html.perf .wl-av .avatar { box-shadow: 0 0 0 4px var(--c) !important; }

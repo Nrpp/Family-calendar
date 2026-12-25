@@ -74,7 +74,7 @@
     idleT = setTimeout(() => idle(prerenderOne, { timeout: 4000 }), 1200);
   }
   function prerenderOne() {
-    if (!S() || saverOn) return;
+    if (!S() || saverOn || S().settings.perf) return; // en modo rendimiento solo se pinta la pestaña que se ve
     const id = VIEWS.map(v => v.id).find(v => v !== current && v !== 'board' && dirty.has(v));
     if (!id) return;
     const el = pane(id);
@@ -386,7 +386,7 @@
       const ph = (S().photos || []).slice().reverse();
       if (!ph.length) return html`<div class="glass card" style="height:100%;justify-content:center;align-items:center"><div class="big-emoji">🖼️</div><h2>Aún no hay fotos</h2><p class="muted">Súbelas desde el móvil: aparecerán aquí y en el salvapantallas.</p></div>`;
       return html`<div class="col" style="height:100%"><div class="row"><h2 class="grow">🖼️ Álbum familiar</h2>${ph.length > 40 ? html`<span class="muted">40 más recientes de ${ph.length}</span>` : ''}<button class="btn glass press" data-saver="1">▶︎ Pase de fotos</button></div>
-        <div class="photos">${ph.slice(0, 40).map(p => html`<div class="ph"><img loading="lazy" decoding="async" src="/photos/${p.file}?w=800" alt="">${p.caption ? html`<span class="glass dark">${p.caption}</span>` : ''}</div>`)}</div></div>`;
+        <div class="photos">${ph.slice(0, S().settings.perf ? 18 : 40).map(p => html`<div class="ph"><img loading="lazy" decoding="async" src="/photos/${p.file}?w=800" alt="">${p.caption ? html`<span class="glass dark">${p.caption}</span>` : ''}</div>`)}</div></div>`;
     },
 
     extras() {
@@ -546,11 +546,12 @@
 
   // ------------------------------------------------------------------ barra superior
   let tipIdx = 0, lastTicker = 0;
+  const perfOn = () => document.documentElement.classList.contains('perf');
   function setText(sel, t) { const el = $(sel); if (el && el.textContent !== t) el.textContent = t; }
   function tick() {
     const now = new Date(FC.now());
     setText('#clock-h', hm(now));
-    setText('#clock-s', String(now.getSeconds()).padStart(2, '0'));
+    if (!perfOn()) setText('#clock-s', String(now.getSeconds()).padStart(2, '0'));
     if (now.getSeconds() === 0 || !$('#clock-date').textContent) setText('#clock-date', cap(fmt(now, { weekday: 'long', day: 'numeric', month: 'long' })));
     if (S() && Date.now() - lastTicker > 9000) { lastTicker = Date.now(); renderTicker(); }
     renderTimers();
@@ -850,7 +851,7 @@
       busy = false;
     };
     next();
-    saverTimer = setInterval(next, (S().settings.saverSec || 12) * 1000);
+    saverTimer = setInterval(next, Math.max(S().settings.perf ? 20 : 0, S().settings.saverSec || 12) * 1000);
     saverEl.addEventListener('pointerdown', () => wake());
   }
   function stopSaver() {
@@ -991,6 +992,10 @@
     const st = S();
     let q = params.get('q') || st.settings.quality || 'auto';
     if (q === 'auto' && params.get('pi')) q = 'lite'; // lanzado por kiosk.sh en la Raspberry
+    // ⚡ Modo rendimiento: vidrio ligero, sin animaciones ni sombras, sin segundos, sin pre-pintar pestañas
+    const pf = !!st.settings.perf;
+    if (pf) q = 'lite';
+    if (pf !== document.documentElement.classList.contains('perf')) { document.documentElement.classList.toggle('perf', pf); VIEWS.forEach(v => dirty.add(v.id)); schedule(true); if (saverOn) stopSaver(); }
     if (q !== appliedQuality) { appliedQuality = q; Glass.setQuality(q); unmountBoard(); if (panes.board) panes.board.innerHTML = ''; VIEWS.forEach(v => dirty.add(v.id)); schedule(true); }
     const theme = themeName(st);
     let photo = '';

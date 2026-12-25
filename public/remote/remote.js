@@ -148,6 +148,7 @@
     page.scrollTop = keep;
     drawVoiceQr();
     if (tab === 'mas' && sub.mas === 'voz' && !FC.voice && !askedVoice) { askedVoice = true; FC.act('voiceState'); }
+    if (tab === 'mas' && sub.mas === 'ajustes' && !FC.sys) FC.act('sysInfo');
   }
   let askedVoice = false;
 
@@ -709,6 +710,25 @@
 
   document.addEventListener('click', e => { const b = e.target.closest('[data-tscroll]'); if (!b) return; FC.send({ t: 'scroll', target: 'tips', dir: +b.dataset.tscroll }); FC.play('pop'); });
 
+  // Estado de la Raspberry (temperatura, memoria, corriente) en Ajustes
+  function sysBox(i) {
+    if (!i) return html`<div class="muted">⏳ Mirando cómo va la Raspberry…</div>`;
+    const warn = [];
+    if (i.underVoltNow) warn.push('⚡ <b>Le falta corriente ahora mismo</b>: el cargador o el cable no dan suficiente y la Raspberry se frena. Usa el cargador oficial (5,1 V · 2,5 A) y un cable corto.');
+    else if (i.underVoltEver) warn.push('⚡ Desde que se encendió, alguna vez le ha faltado corriente: si va a tirones, prueba otro cargador o cable.');
+    if (i.hot || (i.temp && i.temp >= 80)) warn.push('🔥 Está muy caliente y se frena para no quemarse. Ponle un disipador o ventilador, o déjala más ventilada.');
+    else if (i.throttledEver && !i.underVoltEver) warn.push('🌡️ Alguna vez se ha frenado por calor.');
+    const c = (k, v) => html`<div class="sys-c"><small>${k}</small><b>${v}</b></div>`;
+    return html`<div class="sys-grid">
+        ${c('🌡️ Temperatura', i.temp != null ? i.temp.toFixed(0) + ' °C' : '—')}
+        ${c('⚙️ Procesador', (i.cpu != null ? i.cpu + ' %' : i.load) + (i.mhz ? ` · ${i.mhz} MHz` : ''))}
+        ${c('🧠 Memoria libre', i.memFree + ' MB de ' + i.memTotal)}
+        ${c('🚀 Modo del procesador', i.governor === 'performance' ? 'A tope' : i.governor ? 'Ahorro (' + i.governor + ')' : '—')}
+      </div>${warn.map(w => html`<div class="pwarn">${raw(w)}</div>`)}`;
+  }
+  let sysT = 0;
+  FC.on('sysInfo', i => { const b = $('[data-sysbox]'); if (b) b.innerHTML = sysBox(i).s; });
+  setInterval(() => { if (tab === 'mas' && sub.mas === 'ajustes' && FC.connected && !document.hidden) FC.act('sysInfo'); }, 8000);
   const MAS = [
     { id: 'fotos', icon: '🖼️', label: 'Fotos' }, { id: 'votos', icon: '🗳️', label: 'Votaciones' },
     { id: 'cuentas', icon: '⏳', label: 'Cuentas atrás' }, { id: 'capsula', icon: '💌', label: 'Cápsula del tiempo' },
@@ -1063,6 +1083,17 @@
           ${(st.guests || []).map(g => { const pr = FC.presence && FC.presence.members && FC.presence.members[g.id]; const devs = ((st.settings.presence || {}).devices || []).filter(d => d.member === g.id).length;
             return html`<div class="item">${avatar(g)}<span class="grow"><span class="t">${g.name}</span>${pr && pr.home ? ' 🏠' : ''}<br><small>${g.note ? g.note + ' · ' : ''}${devs ? '📡 móvil detectado' : 'Sin móvil: añádelo en «¿Quién está en casa?»'}</small></span><div class="acts"><button data-editguest="${g.id}">✎</button></div></div>`; })}
           <button class="btn glass press" data-editguest="">＋ Añadir invitado</button></section>
+        <section class="sec glass"><header><h2>⚡ Rendimiento</h2></header>
+          <div class="row"><span class="grow"><b>Modo rendimiento</b><br><small class="muted">Para que la Raspberry vaya más fluida</small></span><label class="switch"><input type="checkbox" ${s.perf ? 'checked' : ''} data-setbool="perf"><span></span></label></div>
+          <ul class="perf-list${s.perf ? ' on' : ''}">
+            <li>🚀 El procesador va siempre a su velocidad máxima</li>
+            <li>🎞️ Sin animaciones, sombras ni brillos en la pantalla; el reloj sin segundos</li>
+            <li>🖼️ Pase de fotos sin fundidos y cada 20 s; menos fotos en el álbum</li>
+            <li>🧠 Solo se pinta la pestaña que se ve y Chromium usa menos procesos</li>
+            <li>🏠 Pausa Google Home por Matter (TRIGGERcmd y la nube siguen funcionando)</li>
+          </ul>
+          <small class="muted">Al activarlo o quitarlo, la pantalla se reabre sola en menos de un minuto.</small>
+          <div data-sysbox="1">${sysBox(FC.sys)}</div></section>
         <section class="sec glass"><header><h2>🎨 Aspecto</h2></header>
           <label class="field">Fondo<select data-set="theme">${themes.map(([k, l]) => html`<option value="${k}" ${s.theme === k ? 'selected' : ''}>${l}</option>`)}</select></label>
           <label class="field">Calidad del vidrio en la pantalla<select data-set="quality">${[['auto', 'Automática'], ['lite', 'Ligera (Raspberry Pi 3)'], ['balanced', 'Equilibrada (desenfoque real)'], ['ultra', 'Ultra (refracción líquida)']].map(([k, l]) => html`<option value="${k}" ${s.quality === k ? 'selected' : ''}>${l}</option>`)}</select></label>

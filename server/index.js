@@ -463,6 +463,11 @@ async function handleApi(req, res, url) {
     if (!isLocal(req)) return send(res, 404, { error: 'No encontrado' });
     return triggercmd.sync(voice.buttons()).then(s => { voice.publish(); send(res, 200, s); }, e => send(res, 500, { error: e.message }));
   }
+  if (p === '/api/perf') {
+    // Lo lee kiosk.sh para abrir el navegador en modo ligero
+    if (!isLocal(req)) return send(res, 404, { error: 'No encontrado' });
+    return send(res, 200, S().settings.perf ? '1' : '0', 'text/plain');
+  }
   if (p === '/api/display-alive') {
     if (!isLocal(req)) return send(res, 404, { error: 'No encontrado' });
     const age = Math.round((Date.now() - (displayAlive || BOOT)) / 1000);
@@ -750,6 +755,7 @@ setInterval(() => {
 }, 30000);
 
 const triggercmd = require('./triggercmd').createTriggerCmd({ port: PORT, log: t => console.log('   ' + t) });
+const perf = require('./perf').createPerf({ store, log: t => console.log('   ' + t) });
 let cloud = null;
 const voice = require('./voice').createVoice({ store, dataDir: store.DATA_DIR, broadcast: m => broadcast(m), log: t => console.log('   ' + t), extra: () => ({ tc: triggercmd.state(), cloud: cloud ? cloud.state() : {} }),
   act: { nav: view => broadcast({ t: 'nav', view }), screen: mode => broadcast({ t: 'screen', mode }), announce: m => doAnnounce(m), tv: x => (x === 'off' ? tv.off() : tv.on()) } });
@@ -787,6 +793,7 @@ function handleMessage(ws, m) {
         if (m.patch.location) refreshWeather();
         if (m.patch.icsFeeds) refreshIcs();
         if (m.patch.presence) presence.refresh();
+        if ('perf' in m.patch) { perf.apply(!!S().settings.perf); voice.refresh(); }
         if (m.patch.voice) { voice.refresh(); triggercmd.syncSoon(voice.buttons, voice.publish); cloud.refresh(); }
         if ('photoFolder' in m.patch) usb.setFolder(m.patch.photoFolder).then(() => { broadcastCol('photos'); broadcast({ t: 'photofolder', status: usb.status() }); });
       }
@@ -873,6 +880,7 @@ function handleAct(ws, m) {
     // ---- control por voz
     case 'voiceState': reply({ t: 'voice', s: voice.snapshot() }); return;
     case 'cloudInfo': reply({ t: 'cloudInfo', info: cloud.info() }); return;
+    case 'sysInfo': perf.info().then(i => reply({ t: 'sysInfo', info: i })); return;
     case 'voiceCmd': {
       const a = voice.parse(m.text);
       if (!a) return reply({ t: 'voiceRes', ok: false, said: String(m.text || '').slice(0, 200), text: 'No lo he entendido 🤔' });
@@ -1064,6 +1072,7 @@ server.listen(PORT, () => {
   refreshWeather();
   voice.buttons(); // crea las órdenes de ejemplo la primera vez
   cloud.refresh();
+  perf.apply(!!S().settings.perf);
   triggercmd.syncSoon(voice.buttons, voice.publish); setInterval(() => triggercmd.syncSoon(voice.buttons, voice.publish), 5 * 60e3); // por si instalas el agente luego
   // Google Home espera a que la pantalla haya arrancado (en la Pi 3 cargar las dos cosas a la vez agota la memoria)
   const waitScreen = () => (displayAlive && Date.now() - displayAlive < 60e3 && Date.now() - BOOT > 45e3) || Date.now() - BOOT > 4 * 60e3 ? voice.start() : setTimeout(waitScreen, 10e3);

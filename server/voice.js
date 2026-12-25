@@ -139,7 +139,7 @@ function createVoice({ store, dataDir, act, broadcast, log = () => {}, extra = (
     setTimeout(() => { try { c.kill('SIGKILL'); } catch (e) {} }, 4000);
   }
   function start() {
-    state.enabled = !!cfg().matter;
+    state.enabled = !!cfg().matter && !S().settings.perf; // el modo rendimiento pausa Matter (90 MB)
     if (!state.enabled) { stop(); state.running = false; publish(); return; }
     if (child) return;
     stopping = false; state.error = '';
@@ -182,7 +182,7 @@ function createVoice({ store, dataDir, act, broadcast, log = () => {}, extra = (
     if (child) { const c = child; stopping = true; child = null; let ok = false; c.on('exit', () => { if (!ok) { ok = true; done(); } }); try { c.send({ t: 'reset' }); } catch (e) {} setTimeout(() => { try { c.kill('SIGKILL'); } catch (e) {} }, 8000); }
     else done();
   }
-  function snapshot() { return Object.assign({}, state, { enabled: !!cfg().matter, iface: lanIface(), ipv6: ipv6(), events: events.slice(-8) }, extra()); }
+  function snapshot() { return Object.assign({}, state, { enabled: !!cfg().matter, perfPaused: !!cfg().matter && !!S().settings.perf, iface: lanIface(), ipv6: ipv6(), events: events.slice(-8) }, extra()); }
 
   const _sim = id => { if (child) try { child.send({ t: 'sim', id }); } catch (e) {} }; // solo pruebas (FC_MATTER_OFFLINE=1)
   return { _sim, publish, parse: said => parse(said, buttons()), describe, run, start, stop, refresh, reset, snapshot, buttons, VIEWS, SCREENS };

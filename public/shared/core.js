@@ -534,6 +534,8 @@
             this.tv = m.s; this.emit('tv', m.s);
           } else if (m.t === 'voice') {
             this.voice = m.s; this.emit('voice', m.s);
+          } else if (m.t === 'sysInfo') {
+            this.sys = m.info; this.emit('sysInfo', m.info);
           } else if (m.t === 'cloudInfo') {
             this.emit('cloudInfo', m.info);
           } else if (m.t === 'voiceRes') {

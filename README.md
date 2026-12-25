@@ -269,6 +269,20 @@ llama a `http://127.0.0.1/api/voice-press` dentro de la Raspberry (desde fuera n
 
 Plan gratis: un ordenador y una orden por minuto.
 
+### ⚡ Modo rendimiento
+
+En *Ajustes → Rendimiento* del móvil. Al activarlo:
+
+- El procesador va siempre a su velocidad máxima (gobernador `performance`, `server/perf.js`; al quitarlo vuelve al
+  que tenía). Necesita `sudo` sin contraseña, como en Raspberry Pi OS.
+- La pantalla va sin animaciones, sombras ni brillos, con el vidrio ligero, el reloj sin segundos y solo pinta la
+  pestaña que se ve. El pase de fotos va sin fundidos y cada 20 s, y el álbum enseña menos fotos.
+- `kiosk.sh` reabre Chromium con menos procesos y sin tareas de fondo (lo detecta solo en menos de un minuto).
+- Se pausa Google Home por Matter (TRIGGERcmd y la nube siguen).
+
+La misma sección enseña la temperatura, la memoria libre, la velocidad del procesador y avisa si le falta corriente
+(`vcgencmd get_throttled`), que es lo que más frena a una Pi 3 con un cargador flojo.
+
 ### La pantalla se recupera sola
 
 `scripts/kiosk.sh` vigila el navegador: la pantalla avisa al servidor cada 30 s de que sigue viva y, si deja de
