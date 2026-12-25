@@ -61,7 +61,7 @@ function describe(a) {
   return '';
 }
 
-function createVoice({ store, dataDir, act, broadcast, log = () => {} }) {
+function createVoice({ store, dataDir, act, broadcast, log = () => {}, extra = () => ({}) }) {
   const S = () => store.state;
   const cfg = () => Object.assign({ matter: false, buttons: null }, S().settings.voice || {});
   function buttons() {
@@ -182,10 +182,10 @@ function createVoice({ store, dataDir, act, broadcast, log = () => {} }) {
     if (child) { const c = child; stopping = true; child = null; let ok = false; c.on('exit', () => { if (!ok) { ok = true; done(); } }); try { c.send({ t: 'reset' }); } catch (e) {} setTimeout(() => { try { c.kill('SIGKILL'); } catch (e) {} }, 8000); }
     else done();
   }
-  function snapshot() { return Object.assign({}, state, { enabled: !!cfg().matter, iface: lanIface(), ipv6: ipv6(), events: events.slice(-8) }); }
+  function snapshot() { return Object.assign({}, state, { enabled: !!cfg().matter, iface: lanIface(), ipv6: ipv6(), events: events.slice(-8) }, extra()); }
 
   const _sim = id => { if (child) try { child.send({ t: 'sim', id }); } catch (e) {} }; // solo pruebas (FC_MATTER_OFFLINE=1)
-  return { _sim, parse: said => parse(said, buttons()), describe, run, start, stop, refresh, reset, snapshot, buttons, VIEWS, SCREENS };
+  return { _sim, publish, parse: said => parse(said, buttons()), describe, run, start, stop, refresh, reset, snapshot, buttons, VIEWS, SCREENS };
 }
 
 module.exports = { createVoice, parse, describe, norm };

@@ -717,14 +717,31 @@
           <li><b>Activador:</b> «Cuando le digo algo al Asistente de Google» → escribe la frase, por ejemplo <i>«enséñame el calendario»</i>.</li>
           <li><b>Acción:</b> «Controlar dispositivos domésticos» → elige el enchufe <i>Calendario</i> → <i>Encender</i>. Guarda.</li></ol>
         <small class="muted">Para un aviso con tus palabras, crea abajo una orden de tipo «Aviso» con ese texto y haz una rutina para ella.</small>`;
+      const tc = v.tc || {}, first = (btns[0] || { name: 'Calendario' }).name;
+      const tcState = tc.n ? html`<div class="vz-ok">✅ ${tc.n} interruptores listos en TRIGGERcmd</div>`
+        : tc.error ? html`<div class="pwarn">⚠️ ${tc.error}</div>`
+        : html`<div class="muted">⏳ Todavía no veo el agente de TRIGGERcmd en la Raspberry.</div>`;
+      const tch = html`<p class="muted" style="margin:0">Cada orden de abajo sale en Google Home como un <b>interruptor</b>. Dices <b>«Ok Google, enciende ${first}»</b> y la pantalla obedece. Va por Internet, así que no depende del router.</p>
+        ${tcState}
+        <ol class="vz-steps">
+          <li>Crea una cuenta gratis en <b>triggercmd.com</b> (no pide tarjeta).</li>
+          <li>En la Raspberry, instala el agente siguiendo <i>Instructions → Raspberry Pi</i> de su web, y pega allí el código que te dan para conectarlo con tu cuenta.</li>
+          <li>Después, en la Raspberry: <code>bash scripts/calendario.sh triggercmd</code> (crea los interruptores; luego se actualizan solos cuando cambias las órdenes).</li>
+          <li>En la app <b>Google Home</b> → <b>＋</b> → <i>Dispositivo</i> → <i>Funciona con Google</i> → busca <b>TRIGGERcmd</b> e inicia sesión con esa cuenta.</li>
+          <li>Prueba: <b>«Ok Google, enciende ${first}»</b>. Si no sale, di «Ok Google, sincroniza mis dispositivos».</li>
+        </ol>
+        <small class="muted">Plan gratis: una orden por minuto. Para decirlo con tus palabras, crea una rutina en Google Home (Automatizaciones → «Cuando le digo algo al Asistente» → encender el interruptor).</small>`;
       const vtips = ['enséñame el calendario', 'pon las fotos', 'manda un aviso: bajad a cenar', 'a dormir', 'enciende la tele'];
       return html`<section class="sec glass"><header><h2>🎤 Desde el móvil</h2></header>
           ${voiceBox()}
           <div class="mchips">${vtips.map(t => html`<button class="mchip" data-vtry="${t}"><span>«${t}»</span></button>`)}</div>
           <small class="muted">Aquí sí puedes mandar avisos con cualquier texto: «manda un aviso: …», «avisa de que …», «di que …».</small></section>
-        <section class="sec glass"><header><h2>🏠 Google Home</h2>${vc.matter ? html`<label class="switch"><input type="checkbox" checked data-vmatteroff="1"><span></span></label>` : ''}</header>${gh}</section>
+        <section class="sec glass"><header><h2>🏠 Google Home</h2><span class="chip">TRIGGERcmd</span></header>${tch}</section>
+        <details class="sec glass vz-alt"${vc.matter ? ' open' : ''}><summary>🧪 Otra forma: Matter (directo por la WiFi)</summary>
+          <header><h2>Matter</h2>${vc.matter ? html`<label class="switch"><input type="checkbox" checked data-vmatteroff="1"><span></span></label>` : ''}</header>
+          <small class="muted">Gasta unos 90 MB de memoria y depende del router. En una Pi 3 puede dejar la pantalla en blanco.</small>${gh}</details>
         <section class="sec glass"><header><h2>📋 Órdenes</h2><span class="chip">${btns.length}</span></header>
-          <p class="muted" style="margin:0">Cada una sale en Google Home como un enchufe con ese nombre. También las entiende el micro del móvil.</p>
+          <p class="muted" style="margin:0">Cada una sale en Google Home como un interruptor con ese nombre. También las entiende el micro del móvil.</p>
           ${btns.map(b => html`<div class="item"><span class="grow"><span class="t">${b.name}</span><br><small>${voiceDesc(b)}</small></span>
             <div class="acts"><button data-vrun="${b.id}" title="Probar">▶︎</button><button data-vedit="${b.id}" title="Editar">✎</button></div></div>`)}
           <button class="btn glass press" data-vedit="">＋ Nueva orden</button>

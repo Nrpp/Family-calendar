@@ -451,6 +451,18 @@ async function handleApi(req, res, url) {
   if (p === '/api/info') {
     return send(res, 200, { remoteUrl: remoteUrl(), addresses: lanAddresses(), hostname: os.hostname(), port: PORT, version: require('../package.json').version });
   }
+  if (p === '/api/voice-press') {
+    // TRIGGERcmd (o cualquier programa de la propia Raspberry) ejecuta una orden de «Control por voz»
+    if (!isLocal(req)) return send(res, 404, { error: 'No encontrado' });
+    const b = voice.buttons().find(x => x.id === url.searchParams.get('id'));
+    if (!b) return send(res, 404, { error: 'Esa orden ya no existe' });
+    voice.run(b, 'Google Home');
+    return send(res, 200, { ok: true, said: voice.describe(b) });
+  }
+  if (p === '/api/voice-sync') {
+    if (!isLocal(req)) return send(res, 404, { error: 'No encontrado' });
+    return triggercmd.sync(voice.buttons()).then(s => { voice.publish(); send(res, 200, s); }, e => send(res, 500, { error: e.message }));
+  }
   if (p === '/api/display-alive') {
     if (!isLocal(req)) return send(res, 404, { error: 'No encontrado' });
     const age = Math.round((Date.now() - (displayAlive || BOOT)) / 1000);
@@ -737,7 +749,8 @@ setInterval(() => {
   }
 }, 30000);
 
-const voice = require('./voice').createVoice({ store, dataDir: store.DATA_DIR, broadcast: m => broadcast(m), log: t => console.log('   ' + t),
+const triggercmd = require('./triggercmd').createTriggerCmd({ port: PORT, log: t => console.log('   ' + t) });
+const voice = require('./voice').createVoice({ store, dataDir: store.DATA_DIR, broadcast: m => broadcast(m), log: t => console.log('   ' + t), extra: () => ({ tc: triggercmd.state() }),
   act: { nav: view => broadcast({ t: 'nav', view }), screen: mode => broadcast({ t: 'screen', mode }), announce: m => doAnnounce(m), tv: x => (x === 'off' ? tv.off() : tv.on()) } });
 // La pantalla de la Raspberry (kiosk) avisa cada 30 s de que sigue viva: lo usa el vigilante de kiosk.sh
 let displayAlive = 0;
@@ -769,7 +782,7 @@ function handleMessage(ws, m) {
         if (m.patch.location) refreshWeather();
         if (m.patch.icsFeeds) refreshIcs();
         if (m.patch.presence) presence.refresh();
-        if (m.patch.voice) voice.refresh();
+        if (m.patch.voice) { voice.refresh(); triggercmd.syncSoon(voice.buttons, voice.publish); }
         if ('photoFolder' in m.patch) usb.setFolder(m.patch.photoFolder).then(() => { broadcastCol('photos'); broadcast({ t: 'photofolder', status: usb.status() }); });
       }
     }
@@ -1044,6 +1057,7 @@ server.listen(PORT, () => {
   console.log(`   Mando:    ${remoteUrl()}   (PIN: ${S().settings.pin})\n`);
   refreshWeather();
   voice.buttons(); // crea las órdenes de ejemplo la primera vez
+  triggercmd.syncSoon(voice.buttons, voice.publish); setInterval(() => triggercmd.syncSoon(voice.buttons, voice.publish), 5 * 60e3); // por si instalas el agente luego
   // Google Home espera a que la pantalla haya arrancado (en la Pi 3 cargar las dos cosas a la vez agota la memoria)
   const waitScreen = () => (displayAlive && Date.now() - displayAlive < 60e3 && Date.now() - BOOT > 45e3) || Date.now() - BOOT > 4 * 60e3 ? voice.start() : setTimeout(waitScreen, 10e3);
   setTimeout(waitScreen, 20e3);

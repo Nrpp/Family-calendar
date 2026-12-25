@@ -237,6 +237,19 @@ el cambio de hora…); se puede desactivar en cada uno.
     arrancando cuando la pantalla ya está lista; se anuncia solo por la red de casa, no por Tailscale/VPN) y guarda el
     emparejamiento en `data/matter`. Necesita IPv6 en la red de casa (viene activado en Raspberry Pi OS).
 
+### Google Home con TRIGGERcmd (recomendado en la Pi 3)
+
+Cada orden de *Control por voz* se convierte en un comando del agente de [TRIGGERcmd](https://triggercmd.com)
+(`server/triggercmd.js` escribe `commands.json` y respeta los comandos que tengas tuyos). La app Google Home los
+enseña como interruptores: «Ok Google, enciende Calendario». Va por Internet, no depende del router, y el comando solo
+llama a `http://127.0.0.1/api/voice-press` dentro de la Raspberry (desde fuera no se puede).
+
+1. Cuenta gratis en triggercmd.com e instala el agente en la Raspberry (*Instructions → Raspberry Pi*).
+2. `bash scripts/calendario.sh triggercmd` crea los interruptores (luego se actualizan solos).
+3. Google Home → ＋ → Dispositivo → Funciona con Google → TRIGGERcmd.
+
+Plan gratis: un ordenador y una orden por minuto.
+
 ### La pantalla se recupera sola
 
 `scripts/kiosk.sh` vigila el navegador: la pantalla avisa al servidor cada 30 s de que sigue viva y, si deja de

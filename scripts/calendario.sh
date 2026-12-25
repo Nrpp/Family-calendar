@@ -6,6 +6,7 @@
 #   bash scripts/calendario.sh reiniciar           Para y vuelve a arrancar (servidor y pantalla)
 #   bash scripts/calendario.sh actualizar          Descarga la última versión (git pull) y reinicia
 #   bash scripts/calendario.sh estado              Muestra qué está en marcha y qué arranca al encender
+#   bash scripts/calendario.sh triggercmd          Pasa las órdenes de voz al agente de TRIGGERcmd (Google Home)
 #   bash scripts/calendario.sh arranque si [qué]   Que arranque solo al encender la Pi
 #   bash scripts/calendario.sh arranque no [qué]   Que NO arranque solo al encender la Pi
 #
@@ -104,6 +105,13 @@ case "${1:-estado}" in
     fi
     exec bash "$APP_DIR/scripts/calendario.sh" reiniciar ;;  # con la versión recién descargada del script
   estado)  status ;;
+  triggercmd)
+    if [ ! -d /usr/share/triggercmdagent ] && ! sudo -n test -d /root/.TRIGGERcmdData 2>/dev/null && [ ! -d "$HOME/.TRIGGERcmdData" ]; then
+      echo "No encuentro el agente de TRIGGERcmd. Instálalo primero (en triggercmd.com → Instructions → Raspberry Pi) y conéctalo con tu cuenta."; exit 1
+    fi
+    sudo -n systemctl is-active --quiet triggercmdagent 2>/dev/null || echo "Aviso: el agente no parece estar en marcha (sudo systemctl status triggercmdagent)."
+    r="$(curl -s -m 20 "http://127.0.0.1:${PORT}/api/voice-sync")" || { echo "El calendario no está en marcha. Arráncalo con: bash scripts/calendario.sh iniciar"; exit 1; }
+    node -e 'const s=JSON.parse(process.argv[1]); if (s.error) { console.log("⚠️  " + s.error); process.exit(1); } console.log("✔ " + s.n + " órdenes guardadas en " + s.file + ". En un minuto salen en TRIGGERcmd y en Google Home.")' "$r" ;;
   arranque)
     mode="${2:-}"; what="${3:-todo}"
     [ "$mode" = si ] || [ "$mode" = no ] || { echo "Uso: $0 arranque si|no [servidor|pantalla|todo]"; exit 1; }
