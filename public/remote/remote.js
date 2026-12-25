@@ -169,6 +169,7 @@
     const shop = (st.shopping || []).filter(x => !x.done).length;
     const pr = FC.presence && FC.presence.trackedAny ? FC.presence.members || {} : null;
     const fam = (st.members || []).filter(x => x.id !== me);
+    const visit = pr ? (st.guests || []).filter(g => pr[g.id] && pr[g.id].home) : []; // invitados: solo si están en casa
     const myS = (st.statuses || {})[me], myDef = myS && myS.status && FC.STATUSES.find(x => x.id === myS.status);
     const chips = [
       notes ? html`<button class="wel-chip press" data-weltab="notas">📝 ${notes} ${notes === 1 ? 'nota' : 'notas'} para ti</button>` : '',
@@ -191,9 +192,9 @@
           : html`<div class="wel-free">Nada más en tu agenda hoy ✨</div>`}
       </section>
       ${chips.length ? html`<div class="wel-chips">${chips}</div>` : ''}
-      ${fam.length ? html`<section class="wel-card glass wel-fam"><div class="wel-card-h"><b>${pr ? '¿Quién está en casa?' : 'La familia'}</b></div>
+      ${fam.length || visit.length ? html`<section class="wel-card glass wel-fam"><div class="wel-card-h"><b>${pr ? '¿Quién está en casa?' : 'La familia'}</b></div>
         <div class="wel-people">${fam.map(x => { const ss = (st.statuses || {})[x.id], sd = ss && ss.status && FC.STATUSES.find(y => y.id === ss.status), home = pr && pr[x.id] && pr[x.id].home;
-          return html`<div class="wel-p ${pr ? (home ? 'home' : 'away') : ''}">${avatar(x)}<small>${x.name}</small><i>${pr ? (home ? '🏠' : '') : sd ? sd.emoji : ''}</i></div>`; })}</div></section>` : ''}
+          return html`<div class="wel-p ${pr ? (home ? 'home' : 'away') : ''}">${avatar(x)}<small>${x.name}</small><i>${pr ? (home ? '🏠' : '') : sd ? sd.emoji : ''}</i></div>`; })}${visit.map(g => html`<div class="wel-p home guest" title="De visita">${avatar(g)}<small>${g.name}</small><i>👋</i></div>`)}</div></section>` : ''}
       <div class="wel-acts">
         ${[['mando', '🎮', 'Mando'], ['agenda', '📅', 'Agenda'], ['@event-new', '➕', 'Evento'], ['@note-new', '📝', 'Nota'], ['hogar', '🛒', 'Compra'], ['@announce-custom', '📣', 'Avisar']].map(([k, i, l]) => html`<button class="wel-act glass press" ${k[0] === '@' ? raw(`data-welact="${k.slice(1)}"`) : raw(`data-weltab="${k}"`)}><i>${i}</i>${l}</button>`)}
       </div>
@@ -692,11 +693,13 @@
       const p = FC.presence || { members: {}, devices: [], lastScan: [] };
       const ms = st.members || [];
       const since = t => { const d = new Date(t), today = FC.ymd(d) === FC.ymd(new Date()); return (today ? '' : fmt(d, { weekday: 'short' }) + ' ') + hm(d); };
-      const bubbles = ms.map(m => {
+      const devOf = id => (c.devices || []).some(d => d.member === id);
+      const bubbles = ms.concat((st.guests || []).filter(g => devOf(g.id))).map(m => {
         const x = (p.members || {})[m.id];
         const cls = !c.enabled || !x || !x.tracked ? 'none' : x.home ? 'home' : 'away';
         const txt = cls === 'none' ? 'Sin móvil vinculado' : cls === 'home' ? `En casa desde las ${since(x.since)}` : `Fuera desde las ${since(x.since)}`;
-        return html`<div class="pbub ${cls}" style="--c:${safeColor(m.color)}">${avatar(m)}<b>${m.name}</b><small>${cls === 'home' ? (x.via === 'wifi' ? '📶 ' : '🔵 ') : ''}${txt}</small></div>`;
+        const isG = !FC.member(m.id);
+        return html`<div class="pbub ${cls}" style="--c:${safeColor(m.color)}">${avatar(m)}<b>${m.name}${isG ? ' 👋' : ''}</b><small>${isG ? 'Invitado · ' : ''}${cls === 'home' ? (x.via === 'wifi' ? '📶 ' : '🔵 ') : ''}${txt}</small></div>`;
       });
       const anyone = p.trackedAny ? (p.anyone ? '🏡 Hay alguien en casa' : '🌙 No hay nadie en casa') : '';
       let warn = '';
