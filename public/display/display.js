@@ -85,9 +85,7 @@
     prerenderSoon();
   }
   // Que nada salga cortado: lo que no cabe entero en una tarjeta se esconde y se indica «+N más».
-  let tipsTop = 0;
   function fitCards(root) {
-    root.querySelectorAll('[data-scroll]').forEach(el => { el.scrollTop = tipsTop; markScroll(el); });
     for (const body of root.querySelectorAll('[data-fit]')) {
       body.querySelectorAll('.fit-more').forEach(x => x.remove());
       body.querySelectorAll('[data-fithide]').forEach(x => { x.hidden = false; delete x.dataset.fithide; });
@@ -110,7 +108,7 @@
       if (!hiddenN) more.remove();
     }
   }
-  window.addEventListener('resize', () => { const el = panes[current]; if (el) fitCards(el); });
+  window.addEventListener('resize', () => { const el = panes[current]; if (el) { fitCards(el); setupScrolls(el); } });
 
   function schedule(isNew) {
     if (isNew) fresh = true;
@@ -130,6 +128,7 @@
     delete el.dataset.glass;
     prerenderSoon();
     fitCards(el);
+    setupScrolls(el);
     const v = el.firstElementChild;
     if (v) {
       v.classList.remove('anim');
@@ -193,14 +192,14 @@
       return html`<div class="home view-inner" style="height:100%">
         <div class="stack left">
         <section class="card glass agenda grow"><header><h2>📅 Agenda</h2><span class="chip">${occ.filter(o => sameDay(o.start, now) && !o.allDay && o.end > now).length} hoy</span></header>
-          <div class="body" data-fit="agenda">${agenda}</div></section>
+          <div class="body scroll">${agenda}</div></section>
         ${nowCard}
         </div>
         <div class="stack">
         <section class="card glass wx">${weatherCard()}</section>
         <section class="card glass tips grow"><header><h2>🧠 Asistente</h2>${tips.length > 1 ? html`<span class="chip">${tips.length}</span>` : ''}</header><div class="body tips-scroll" data-scroll="tips">
           ${tips.length ? tips.map(t => html`<div class="tip-row"><i>${t.icon}</i><span>${t.text}</span></div>`) : html`<div class="tip-row"><i>💬</i><span><b>«${quote}»</b> <span class="muted">— ${author}</span></span></div>`}
-        </div><span class="tips-arrow up">▲</span><span class="tips-arrow down">▼ más</span></section>
+        </div></section>
         <section class="card glass menu"><header><h2>🍽️ Menú</h2><span class="chip">🛒 ${pend.length} en la lista</span></header>
           <div class="meal-row">
             <div><span class="tag">🥗 Comida</span><b>${meal(today, 'comida') || '—'}</b></div>
@@ -209,7 +208,7 @@
           </div></section>
         </div>
         <div class="stack">
-        <section class="card glass notes-mini grow"><header><h2>📝 Notas</h2><span class="chip">${(st.notes || []).length}</span></header><div class="body" data-fit>
+        <section class="card glass notes-mini grow"><header><h2>📝 Notas</h2><span class="chip">${(st.notes || []).length}</span></header><div class="body scroll">
           ${notes.length ? notes.map(miniNote) : html`<div class="empty">Escribe una nota desde el móvil ✍️</div>`}
         </div></section>
         <section class="card glass family-mini"><header><h2>💞 Familia</h2></header><div class="body fam-body">
@@ -431,7 +430,7 @@
   function voiceCard(st) {
     const btns = ((st.settings.voice || {}).buttons || []).filter(b => b && b.name);
     if (!btns.length) return '';
-    const icon = b => b.kind === 'announce' ? (b.emoji || '📣') : b.kind === 'view' ? '📺' : b.kind === 'tv' ? '📺' : ({ saver: '🖼️', night: '🌙', wake: '☀️', dismiss: '✖️' })[b.arg] || '🎙️';
+    const icon = b => b.kind === 'star' ? '⭐' : b.kind === 'unstar' ? '➖' : b.kind === 'announce' ? (b.emoji || '📣') : b.kind === 'view' ? '📺' : b.kind === 'tv' ? '📺' : ({ saver: '🖼️', night: '🌙', wake: '☀️', dismiss: '✖️' })[b.arg] || '🎙️';
     return html`<section class="card glass voice-card"><header><h2>🎙️ Dile a Google Home</h2><span class="chip">${btns.length}</span></header><div class="body scroll">
       <div class="vc-say">Di <b>«Ok Google, enciende…»</b> y una de estas:</div>
       <div class="vc-list">${btns.map(b => html`<div class="vc-row"><i>${icon(b)}</i><b>${b.name}</b></div>`)}</div>
@@ -904,19 +903,43 @@
     else if (m.mode === 'reload') location.reload();
   });
 
-  // Desplazar una tarjeta desde el móvil (de momento, el asistente)
+  // ↕️ Desplazar cualquier recuadro desde el móvil (asistente, compra, tareas, votaciones…)
   function markScroll(el) { if (!el) return; const c = el.closest('.card'); if (!c) return; c.classList.toggle('more-below', el.scrollTop + el.clientHeight < el.scrollHeight - 4); c.classList.toggle('more-above', el.scrollTop > 4); }
+  const scrollPos = {};
+  let sentScroll = '', scrollResetT = 0;
+  function setupScrolls(root) {
+    if (!root) return;
+    const view = root.dataset.view, list = [];
+    let i = 0;
+    for (const el of root.querySelectorAll('.card .scroll, .card [data-scroll]')) {
+      const sid = el.dataset.scroll === 'tips' ? 'tips' : view + ':' + (i++);
+      el.dataset.sid = sid;
+      const card = el.closest('.card');
+      if (card && !card.querySelector(':scope > .sc-arrow')) card.insertAdjacentHTML('beforeend', '<span class="sc-arrow up">▲</span><span class="sc-arrow down">▼ más</span>');
+      if (el.scrollTop !== (scrollPos[sid] || 0)) el.scrollTop = scrollPos[sid] || 0;
+      el.onscroll = () => { scrollPos[sid] = el.scrollTop; markScroll(el); };
+      markScroll(el);
+      if (el.scrollHeight > el.clientHeight + 4) list.push({ id: sid, title: ((card && card.querySelector('h2')) || {}).textContent?.trim() || 'Recuadro' });
+    }
+    if (view !== current) return;
+    const key = JSON.stringify([view, list]);
+    if (key !== sentScroll && FC.connected) { sentScroll = key; FC.send({ t: 'scrollables', view, list }); }
+  }
+  FC.on('connected', () => { sentScroll = ''; setTimeout(() => setupScrolls(panes[current]), 800); });
   FC.on('scroll', m => {
     wake();
-    if (current !== 'home') go('home');
+    const target = String(m.target || 'tips'), view = target === 'tips' ? 'home' : target.split(':')[0];
+    if (current !== view && VIEWS.some(v => v.id === view)) go(view);
     setTimeout(() => {
-      const el = $(`[data-scroll="${m.target === 'tips' ? 'tips' : 'tips'}"]`); if (!el) return;
-      const lite = Glass.quality === 'lite';
+      const el = panes[current] && panes[current].querySelector(`[data-sid="${CSS.escape(target)}"]`); if (!el) return;
+      const lite = Glass.quality === 'lite' || document.documentElement.classList.contains('perf');
       if (m.dir === 0) el.scrollTo({ top: 0, behavior: lite ? 'auto' : 'smooth' });
       else el.scrollBy({ top: (m.dir > 0 ? 1 : -1) * el.clientHeight * 0.8, behavior: lite ? 'auto' : 'smooth' });
-      setTimeout(() => { tipsTop = el.scrollTop; markScroll(el); }, lite ? 50 : 450);
-      clearTimeout(markScroll.t); markScroll.t = setTimeout(() => { tipsTop = 0; const e2 = $('[data-scroll="tips"]'); if (e2) { e2.scrollTo({ top: 0 }); markScroll(e2); } }, 3 * 60e3); // vuelve arriba solo
-    }, current === 'home' ? 0 : 400);
+      const card = el.closest('.card'); if (card) { card.classList.add('sc-hit'); setTimeout(() => card.classList.remove('sc-hit'), 900); }
+      setTimeout(() => { scrollPos[target] = el.scrollTop; markScroll(el); }, lite ? 50 : 450);
+      // A los 3 minutos sin tocar nada, todo vuelve arriba
+      clearTimeout(scrollResetT); scrollResetT = setTimeout(() => { for (const k in scrollPos) delete scrollPos[k]; Object.values(panes).forEach(p => p.querySelectorAll('[data-sid]').forEach(e => { e.scrollTop = 0; markScroll(e); })); }, 3 * 60e3);
+    }, current === view ? 0 : 450);
   });
   FC.on('nav', m => {
     wake();

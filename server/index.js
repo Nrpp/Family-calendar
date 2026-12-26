@@ -758,13 +758,21 @@ const triggercmd = require('./triggercmd').createTriggerCmd({ port: PORT, log: t
 const perf = require('./perf').createPerf({ store, log: t => console.log('   ' + t) });
 let cloud = null;
 const voice = require('./voice').createVoice({ store, dataDir: store.DATA_DIR, broadcast: m => broadcast(m), log: t => console.log('   ' + t), extra: () => ({ tc: triggercmd.state(), cloud: cloud ? cloud.state() : {} }),
-  act: { nav: view => broadcast({ t: 'nav', view }), screen: mode => broadcast({ t: 'screen', mode }), announce: m => doAnnounce(m), tv: x => (x === 'off' ? tv.off() : tv.on()) } });
+  act: { nav: view => broadcast({ t: 'nav', view }), screen: mode => broadcast({ t: 'screen', mode }), announce: m => doAnnounce(m), tv: x => (x === 'off' ? tv.off() : tv.on()),
+    // ⭐ Estrellas por voz
+    star: (memberId, n, who) => {
+      const mm = (S().members || []).find(x => x.id === memberId); if (!mm) return false;
+      addPoints(memberId, n, n > 0 ? `⭐ Por voz (${who})` : `Quitada por voz (${who})`);
+      store.save(); broadcastCol('pointsLog');
+      if (n > 0) broadcast({ t: 'confetti', memberId, text: `⭐ ${n > 1 ? '+' + n + ' estrellas' : '¡Una estrella'} para ${mm.name}${n > 1 ? '' : '!'}` });
+      return true;
+    } } });
 // Google Home propio (Cloudflare Worker de cloud/google-home): la Raspberry se conecta hacia fuera
 cloud = require('./cloudvoice').createCloudVoice({ store, getUrl: () => (S().settings.voice || {}).cloudUrl, buttons: () => voice.buttons(),
   press: b => voice.run(b, 'Google Home'), checkPin: pin => /^\d{4,8}$/.test(pin) && pin === String(S().settings.pin || ''),
   onState: () => voice.publish(), log: t => console.log('   ' + t) });
 // La pantalla de la Raspberry (kiosk) avisa cada 30 s de que sigue viva: lo usa el vigilante de kiosk.sh
-let displayAlive = 0;
+let displayAlive = 0, lastScrollables = { t: 'scrollables', view: '', list: [] };
 const BOOT = Date.now();
 const RELAY = new Set(['nav', 'scroll', 'screen', 'cursor', 'ping', 'confetti', 'wheel-close', 'say']);
 
@@ -785,6 +793,8 @@ function doAnnounce(m, fromDev = null) {
 function handleMessage(ws, m) {
   const st = S();
   if (m.t === 'alive') { if (m.pi) displayAlive = Date.now(); return; }
+  // La pantalla cuenta qué recuadros se pueden desplazar en la pestaña que enseña (el móvil pone botones)
+  if (m.t === 'scrollables') { lastScrollables = { t: 'scrollables', view: String(m.view || ''), list: (Array.isArray(m.list) ? m.list : []).slice(0, 20).map(x => ({ id: String(x.id).slice(0, 40), title: String(x.title || '').slice(0, 60) })) }; broadcast(lastScrollables, ws); return; }
   if (m.t === 'op') {
     const col = store.applyOp(m);
     if (col) {
@@ -880,6 +890,7 @@ function handleAct(ws, m) {
     // ---- control por voz
     case 'voiceState': reply({ t: 'voice', s: voice.snapshot() }); return;
     case 'cloudInfo': reply({ t: 'cloudInfo', info: cloud.info() }); return;
+    case 'scrollables': reply(lastScrollables); return;
     case 'sysInfo': perf.info().then(i => reply({ t: 'sysInfo', info: i })); return;
     case 'voiceCmd': {
       const a = voice.parse(m.text);

@@ -23,9 +23,18 @@ const DEFAULTS = [
 const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[¡!¿?.,;:"«»]/g, ' ').replace(/\s+/g, ' ').trim();
 
 // Entiende una frase en español. Devuelve { kind, arg?, text?, emoji? } o null.
-function parse(said, buttons = []) {
+function parse(said, buttons = [], members = []) {
   const raw = String(said || '').trim(), t = norm(raw);
   if (!t) return null;
+  // ⭐ Estrellas: «dale una estrella a Peque», «quita una estrella a Peque»
+  if (/\bestrell(a|as|ita|itas)\b/.test(t) && !/^(manda|mandame|envia|pon|haz|lanza|crea|aviso|avisa|di|diles|anuncia)\b/.test(t)) {
+    const m = members.filter(x => x && x.name).sort((a, b) => b.name.length - a.name.length).find(x => new RegExp('\\b' + norm(x.name).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b').test(t));
+    if (m) {
+      const nums = { una: 1, un: 1, dos: 2, tres: 3, cuatro: 4, cinco: 5 }, nm = t.match(/\b(\d+|una|un|dos|tres|cuatro|cinco)\s+estrell/);
+      const n = Math.min(10, nm ? (+nm[1] || nums[nm[1]] || 1) : 1);
+      return { kind: /\b(quita|quitale|resta|restale|menos)\b/.test(t) ? 'unstar' : 'star', arg: m.id, n };
+    }
+  }
   // 0) Quitar los avisos de la pantalla
   if (/\b(quita|quitar|cierra|cerrar|borra|borrar|fuera|elimina)\b.*\bavisos?\b|\bavisos? fuera\b/.test(t)) return { kind: 'screen', arg: 'dismiss' };
   // 1) Aviso con texto libre: «manda un aviso: …», «avisa de que …», «di que …»
@@ -55,8 +64,11 @@ function parse(said, buttons = []) {
   return null;
 }
 
-function describe(a) {
+function describe(a, members = []) {
   if (!a) return '';
+  const who = id => ((members.find(m => m.id === id) || {}).name || '¿?');
+  if (a.kind === 'star') return `⭐ ${a.n > 1 ? a.n + ' estrellas' : 'Una estrella'} para ${who(a.arg)}`;
+  if (a.kind === 'unstar') return `➖ Quitar ${a.n > 1 ? a.n + ' estrellas' : 'una estrella'} a ${who(a.arg)}`;
   if (a.kind === 'view') return `📺 ${VIEWS[a.arg] || a.arg}`;
   if (a.kind === 'screen') return `📺 ${SCREENS[a.arg] || a.arg}`;
   if (a.kind === 'announce') return `${a.emoji || '📣'} Aviso: «${a.text}»`;
@@ -71,6 +83,14 @@ function createVoice({ store, dataDir, act, broadcast, log = () => {}, extra = (
     const c = cfg();
     if (Array.isArray(c.buttons)) {
       // Órdenes que llegaron después: se añaden una sola vez (si luego la borras, no vuelve)
+      // ⭐ Una «Estrella para …» por persona de la familia (también para las que añadáis luego; una sola vez cada una)
+      const done = c.starsFor || [], fresh = (S().members || []).filter(m => m && m.id && m.name && !done.includes(m.id));
+      if (fresh.length) {
+        const have = new Set(c.buttons.filter(b => b.kind === 'star').map(b => b.arg));
+        const list = c.buttons.concat(fresh.filter(m => !have.has(m.id)).map(m => ({ id: store.uid(), name: ('Estrella para ' + m.name).slice(0, 32), kind: 'star', arg: m.id })));
+        store.applyOp({ t: 'op', col: 'settings', op: 'merge', patch: { voice: { buttons: list, starsFor: done.concat(fresh.map(m => m.id)) } } });
+        return buttons();
+      }
       if (!c.addedDismiss) {
         const list = c.buttons.some(b => b.kind === 'screen' && b.arg === 'dismiss') ? c.buttons : c.buttons.concat({ id: store.uid(), name: 'Quitar avisos', kind: 'screen', arg: 'dismiss' });
         store.applyOp({ t: 'op', col: 'settings', op: 'merge', patch: { voice: { buttons: list, addedDismiss: true } } });
@@ -90,6 +110,7 @@ function createVoice({ store, dataDir, act, broadcast, log = () => {}, extra = (
     else if (a.kind === 'screen' && SCREENS[a.arg]) act.screen(a.arg);
     else if (a.kind === 'announce' && a.text) act.announce({ text: a.text, emoji: a.emoji || '📣', from: who });
     else if (a.kind === 'tv') act.tv(a.arg === 'off' ? 'off' : 'on');
+    else if ((a.kind === 'star' || a.kind === 'unstar') && act.star) return act.star(a.arg, (a.kind === 'unstar' ? -1 : 1) * Math.max(1, Math.min(10, +a.n || 1)), who);
     else return false;
     return true;
   }
@@ -196,7 +217,7 @@ function createVoice({ store, dataDir, act, broadcast, log = () => {}, extra = (
   function snapshot() { return Object.assign({}, state, { enabled: !!cfg().matter, perfPaused: !!cfg().matter && !!S().settings.perf, iface: lanIface(), ipv6: ipv6(), events: events.slice(-8) }, extra()); }
 
   const _sim = id => { if (child) try { child.send({ t: 'sim', id }); } catch (e) {} }; // solo pruebas (FC_MATTER_OFFLINE=1)
-  return { _sim, publish, parse: said => parse(said, buttons()), describe, run, start, stop, refresh, reset, snapshot, buttons, VIEWS, SCREENS };
+  return { _sim, publish, parse: said => parse(said, buttons(), S().members || []), describe: a => describe(a, S().members || []), run, start, stop, refresh, reset, snapshot, buttons, VIEWS, SCREENS };
 }
 
 module.exports = { createVoice, parse, describe, norm };

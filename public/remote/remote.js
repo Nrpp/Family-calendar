@@ -264,6 +264,7 @@
         <div class="asis-list">${tips.map(t => html`<div class="asis-row"><i>${t.icon}</i><span>${t.text}</span></div>`)}</div>
         <div class="grid3"><button class="btn glass press sm" data-tscroll="-1">▲ Subir</button><button class="btn glass press sm" data-tscroll="0">Arriba</button><button class="btn glass press sm" data-tscroll="1">▼ Bajar</button></div>
         <small class="muted">Los botones mueven el asistente en la pantalla.</small></section>` : ''}
+      ${scrollBox()}
       <section class="sec glass"><header><h2>📺 Pantalla</h2></header>
         <div class="grid4">${views.map(([v, i, l]) => html`<button class="tile glass press" data-nav="${v}"><i>${i}</i>${l}</button>`)}</div>
         <div class="dpad"><button class="btn glass press" data-cal="-1">‹ Anterior</button><button class="btn glass press" data-cal="0">Hoy</button><button class="btn glass press" data-cal="1">Siguiente ›</button></div>
@@ -601,6 +602,8 @@
     if (b.kind === 'screen') return '📺 ' + (VZ_SCREENS[b.arg] || b.arg);
     if (b.kind === 'announce') return `${b.emoji || '📣'} Aviso: «${b.text}»`;
     if (b.kind === 'tv') return b.arg === 'off' ? '📺 Apaga la tele' : '📺 Enciende la tele';
+    if (b.kind === 'star') return '⭐ Una estrella para ' + ((FC.person(b.arg) || {}).name || '¿?');
+    if (b.kind === 'unstar') return '➖ Quita una estrella a ' + ((FC.person(b.arg) || {}).name || '¿?');
     return '';
   }
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -644,7 +647,7 @@
   function voiceSheet(b) {
     const isNew = !b; b = b || { name: '', kind: 'announce', text: '', emoji: '📣' };
     const val = b.kind === 'announce' ? 'announce' : b.kind + ':' + b.arg;
-    const opts = [['Enseñar en la pantalla', Object.entries(VZ_VIEWS).map(([k, l]) => ['view:' + k, l])], ['Pantalla', Object.entries(VZ_SCREENS).map(([k, l]) => ['screen:' + k, l])], ['Avisos', [['announce', '📣 Mandar un aviso']]], ['Tele', [['tv:on', 'Encender la tele'], ['tv:off', 'Apagar la tele']]]];
+    const opts = [['Enseñar en la pantalla', Object.entries(VZ_VIEWS).map(([k, l]) => ['view:' + k, l])], ['Pantalla', Object.entries(VZ_SCREENS).map(([k, l]) => ['screen:' + k, l])], ['Avisos', [['announce', '📣 Mandar un aviso']]], ['Estrellas', (S().members || []).flatMap(m => [['star:' + m.id, '⭐ Una estrella para ' + m.name], ['unstar:' + m.id, '➖ Quitar una estrella a ' + m.name]])], ['Tele', [['tv:on', 'Encender la tele'], ['tv:off', 'Apagar la tele']]]];
     sheet(html`<h2>${isNew ? 'Nueva orden' : 'Editar orden'}</h2><form class="col">
       <label class="field">Nombre (así sale en Google Home)<input name="name" type="text" value="${b.name}" placeholder="Ej: Llamar a cenar" required maxlength="32"></label>
       <label class="field">Qué hace<select name="what">${opts.map(([g, list]) => html`<optgroup label="${g}">${list.map(([k, l]) => html`<option value="${k}" ${val === k ? 'selected' : ''}>${l}</option>`)}</optgroup>`)}</select></label>
@@ -708,6 +711,21 @@
   document.addEventListener('change', e => { if (e.target.matches('[data-vmatteroff]') && !e.target.checked) { if (confirm('¿Desconectar Google Home? Las órdenes de voz dejarán de funcionar.')) FC.merge('settings', { voice: { matter: false } }); else e.target.checked = true; } });
   document.addEventListener('submit', e => { const f = e.target.closest('[data-vform]'); if (!f) return; e.preventDefault(); const i = $('[name=vtext]', f); voiceSend(i.value); i.value = ''; i.blur(); });
 
+  // ↕️ Mover en la pantalla los recuadros que tienen más contenido por debajo
+  function scrollBox() {
+    const sc = FC.scrollables || {}, list = (sc.list || []).filter(x => x.id !== 'tips');
+    if (!list.length) return '';
+    const vname = VZ_VIEWS[sc.view] || '';
+    return html`<section class="sec glass"><header><h2>↕️ Mover en la pantalla</h2>${vname ? html`<span class="chip">${vname}</span>` : ''}</header>
+      ${list.map(x => html`<div class="sc-row"><span class="grow">${x.title}</span>
+        <button class="btn glass press sm" data-sscroll="${x.id}" data-dir="-1" aria-label="Subir">▲</button>
+        <button class="btn glass press sm" data-sscroll="${x.id}" data-dir="0" aria-label="Arriba del todo">⤒</button>
+        <button class="btn glass press sm" data-sscroll="${x.id}" data-dir="1" aria-label="Bajar">▼</button></div>`)}
+      <small class="muted">Los recuadros de la pantalla que tienen más cosas por debajo.</small></section>`;
+  }
+  document.addEventListener('click', e => { const b = e.target.closest('[data-sscroll]'); if (!b) return; FC.send({ t: 'scroll', target: b.dataset.sscroll, dir: +b.dataset.dir }); FC.play('pop'); });
+  FC.on('scrollables', () => { if (tab === 'mando') schedule(true); });
+  FC.on('connected', () => FC.act('scrollables'));
   document.addEventListener('click', e => { const b = e.target.closest('[data-tscroll]'); if (!b) return; FC.send({ t: 'scroll', target: 'tips', dir: +b.dataset.tscroll }); FC.play('pop'); });
 
   // Estado de la Raspberry (temperatura, memoria, corriente) en Ajustes

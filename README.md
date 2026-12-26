@@ -269,6 +269,18 @@ llama a `http://127.0.0.1/api/voice-press` dentro de la Raspberry (desde fuera n
 
 Plan gratis: un ordenador y una orden por minuto.
 
+### ↕️ Mover los recuadros de la pantalla desde el móvil
+
+Cualquier recuadro de la pantalla que tenga más cosas por debajo (agenda, notas, asistente, compra, tareas,
+votaciones…) enseña «▼ más» / «▲» y sale en el mando del móvil, en «↕️ Mover en la pantalla», con botones para
+subir, bajar o volver arriba. La pantalla recuerda la posición al redibujarse y vuelve arriba sola a los 3 minutos.
+
+### ⭐ Estrellas por voz
+
+Se crea sola una orden «Estrella para …» por cada persona de la familia (también para las que añadáis después):
+«Ok Google, enciende Estrella para Peque». Desde el micro del móvil también vale «dale dos estrellas a Peque» o
+«quítale una estrella a Peque», y en el editor de órdenes se puede elegir dar o quitar una estrella.
+
 ### ⚡ Modo rendimiento
 
 En *Ajustes → Rendimiento* del móvil. Al activarlo:
